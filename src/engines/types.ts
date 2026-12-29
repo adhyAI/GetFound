@@ -21,7 +21,7 @@ export interface EngineMeta {
 }
 
 export const ENGINES: Record<EngineId, EngineMeta> = {
-  chatgpt: { id: "chatgpt", name: "ChatGPT", url: "https://chatgpt.com/?temporary-chat=true", showsFanouts: true },
+  chatgpt: { id: "chatgpt", name: "ChatGPT", url: "https://chatgpt.com/", showsFanouts: true },
   perplexity: { id: "perplexity", name: "Perplexity", url: "https://www.perplexity.ai/", showsFanouts: true },
   gemini: { id: "gemini", name: "Gemini", url: "https://gemini.google.com/app", showsFanouts: false },
   claude: { id: "claude", name: "Claude", url: "https://claude.ai/new", showsFanouts: true },

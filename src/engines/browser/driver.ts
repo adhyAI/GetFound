@@ -40,6 +40,19 @@ async function firstVisible(page: Page, sels: string[], timeoutMs: number) {
   return null;
 }
 
+/** Click away cookie/consent banners so they don't cover the input. Best effort. */
+async function dismissConsent(page: Page): Promise<void> {
+  const sels = ((loadSelectors() as any)._consentDismiss as string[] | undefined) ?? [];
+  for (const s of sels) {
+    const loc = page.locator(s).first();
+    if ((await loc.count()) && (await loc.isVisible().catch(() => false))) {
+      await loc.click({ timeout: 2000 }).catch(() => {});
+      await sleep(400);
+      return;
+    }
+  }
+}
+
 async function anyPresent(page: Page, sels: string[]): Promise<boolean> {
   for (const s of sels) if (await page.locator(s).count()) return true;
   return false;
@@ -61,7 +74,8 @@ export async function runInBrowser(page: Page, job: RunJob, cfg: Config, opts: {
     } else {
       await page.goto(meta.url, { waitUntil: "domcontentloaded", timeout: 45000 });
       await sleep(1500);
-      if (await anyPresent(page, sel.loginWall)) return { answerText: "", citations: [], fanouts: [], status: "blocked", error: `login required on ${meta.name} — run \`getfound login\`` };
+      await dismissConsent(page);
+      if (/\/auth\/login|accounts\.google\.com|\/login\b|\/signup\b/.test(page.url()) || (await anyPresent(page, sel.loginWall))) return { answerText: "", citations: [], fanouts: [], status: "blocked", error: `login required on ${meta.name} — run \`getfound login\`` };
       const input = await firstVisible(page, sel.input, 20000);
       if (!input) return { answerText: "", citations: [], fanouts: [], status: "blocked", error: `prompt input not found on ${meta.name} (selectors may be stale, or a captcha/login wall is showing)` };
       await input.click();
@@ -92,6 +106,8 @@ export async function runInBrowser(page: Page, job: RunJob, cfg: Config, opts: {
 
     if (job.engine === "aio" && !text) return { answerText: "", citations: [], fanouts: [], status: "empty", error: "no AI Overview shown for this query" };
     if (!text) return { answerText: "", citations: [], fanouts: [], status: "empty", error: `no answer captured on ${meta.name} within ${cfg.browser.answerTimeoutSec}s` };
+    if ((await anyPresent(page, sel.loginWall)) || /^(sign (in|up)|log in|continue with google)/i.test(text) || /sign (in|up) (to continue|and repeat)/i.test(text.slice(0, 200)))
+      return { answerText: "", citations: [], fanouts: [], status: "blocked", error: `${meta.name} asked for sign-in after the prompt — run \`getfound login\`` };
 
     const citations = await collectLinks(page, sel.citationLinks, sel.answer);
     const fanouts = await collectFanouts(page, sel.fanouts);
