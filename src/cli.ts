@@ -191,7 +191,7 @@ program
     const cfg = loadConfig();
     const engines = ((o.engines?.split(",") as EngineId[]) ?? cfg.engines).filter((e) => ENGINE_IDS.includes(e));
     if (o.check) {
-      const chrome = await openChrome(cfg, { headless: true });
+      const chrome = await openChrome(cfg, { headless: false });
       const sels = loadSelectors();
       try {
         for (const e of engines) {
@@ -199,9 +199,18 @@ program
           let state = "signed in";
           try {
             await page.goto(ENGINES[e].url.replace(/\?.*$/, ""), { waitUntil: "domcontentloaded", timeout: 30000 });
-            await page.waitForTimeout(2500);
-            const wall = /\/auth\/login|accounts\.google\.com|\/login\b|\/signup\b/.test(page.url()) || (await Promise.all((sels[e]?.loginWall ?? []).map((s) => page.locator(s).count()))).some((n) => n > 0);
-            if (wall) state = "NOT signed in";
+            await page.waitForLoadState("networkidle", { timeout: 8000 }).catch(() => {});
+            await page.waitForTimeout(1500);
+            const urlWall = /\/auth\/login|accounts\.google\.com|\/login\b|\/signup\b/.test(page.url());
+            const selWall = (await Promise.all((sels[e]?.loginWall ?? []).map((s) => page.locator(s).count()))).some((n) => n > 0);
+            // Logged-in UIs never show a bare "Log in" / "Sign in" button.
+            const textWall = await page.evaluate(() =>
+              [...(globalThis as any).document.querySelectorAll("a,button")].some((el: any) => {
+                const r = el.getBoundingClientRect();
+                return r.width > 0 && r.height > 0 && /^(log ?in|sign ?in|sign ?up)$/i.test((el.textContent || "").trim());
+              }),
+            );
+            if (urlWall || selWall || textWall) state = "NOT signed in";
           } catch (err) {
             state = `unreachable (${(err as Error).message.split("\n")[0]})`;
           }
