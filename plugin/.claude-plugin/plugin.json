@@ -12,7 +12,7 @@
   "mcpServers": {
     "getfound": {
       "command": "npx",
-      "args": ["-y", "getfound-mcp"]
+      "args": ["-y", "-p", "getfound", "getfound-mcp"]
     }
   }
 }
