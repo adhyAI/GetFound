@@ -1,0 +1,57 @@
+{
+  "_comment": "DOM selectors per engine. These break when engines redesign — edit here (or in ~/.getfound/selectors.json which overrides) and send a PR. Each list is tried in order.",
+  "chatgpt": {
+    "input": ["#prompt-textarea", "div[contenteditable='true'][id='prompt-textarea']", "textarea[data-id]", "div.ProseMirror[contenteditable='true']"],
+    "submit": ["button[data-testid='send-button']", "button[aria-label='Send prompt']"],
+    "answer": ["[data-message-author-role='assistant']", "article[data-turn='assistant']"],
+    "streaming": ["button[data-testid='stop-button']", "button[aria-label='Stop streaming']"],
+    "citationLinks": ["[data-message-author-role='assistant'] a[href^='http']"],
+    "fanouts": ["[data-testid*='search'] span", "div[class*='search'] li", "span[class*='search-query']"],
+    "loginWall": ["button[data-testid='login-button']", "a[href*='auth/login']"]
+  },
+  "perplexity": {
+    "input": ["textarea[placeholder*='Ask']", "div[contenteditable='true'][id='ask-input']", "textarea"],
+    "submit": ["button[aria-label='Submit']", "button[data-testid='submit-button']"],
+    "answer": ["div[class*='prose']", "[data-testid='answer']", "div.markdown"],
+    "streaming": ["button[aria-label='Stop']", "button[aria-label='Stop generating']"],
+    "citationLinks": ["a[href^='http'][class*='citation']", "a[data-testid*='source']", "div[class*='prose'] a[href^='http']", "a[href^='http']:not([href*='perplexity.ai'])"],
+    "fanouts": ["div[class*='search'] span[class*='query']", "span:has(> svg) + span", "div[class*='Searching'] span"],
+    "loginWall": []
+  },
+  "gemini": {
+    "input": ["rich-textarea div[contenteditable='true']", "div.ql-editor[contenteditable='true']", "div[contenteditable='true']"],
+    "submit": ["button.send-button", "button[aria-label*='Send']"],
+    "answer": ["message-content", "model-response .markdown", "div.response-container"],
+    "streaming": ["button[aria-label*='Stop']", ".stop-button"],
+    "citationLinks": ["message-content a[href^='http']", "sources-list a[href^='http']", "a.source-link[href^='http']"],
+    "fanouts": [],
+    "loginWall": ["a[href*='accounts.google.com/ServiceLogin']", "a[aria-label='Sign in']"]
+  },
+  "claude": {
+    "input": ["div.ProseMirror[contenteditable='true']", "div[contenteditable='true'][data-placeholder]", "fieldset div[contenteditable='true']"],
+    "submit": ["button[aria-label='Send message']", "button[aria-label='Send Message']"],
+    "answer": ["div[data-is-streaming]", "div.font-claude-message", "div[class*='font-claude']"],
+    "streaming": ["div[data-is-streaming='true']", "button[aria-label='Stop response']"],
+    "citationLinks": ["div[class*='font-claude'] a[href^='http']", "a[href^='http']:not([href*='claude.ai']):not([href*='anthropic.com'])"],
+    "fanouts": ["div[class*='search'] span", "button:has(svg) span[class*='truncate']"],
+    "loginWall": ["a[href*='/login']", "button:has-text('Continue with Google')"]
+  },
+  "aimode": {
+    "input": ["textarea[name='q']", "div[contenteditable='true'][role='textbox']"],
+    "submit": [],
+    "answer": ["div[data-container-id]", "div[jsname][data-hveid] div[data-md]", "div[data-subtree='aimc']", "div[data-rl]"],
+    "streaming": ["div[aria-busy='true']"],
+    "citationLinks": ["div[data-subtree='aimc'] a[href^='http']", "a[href^='http'][data-ved]", "a[href^='http']:not([href*='google.com'])"],
+    "fanouts": ["div[data-subtree='aimc'] span[class*='chip']", "div[jsname] span[role='text']"],
+    "loginWall": []
+  },
+  "aio": {
+    "input": ["textarea[name='q']"],
+    "submit": [],
+    "answer": ["div[data-attrid='AIOverview']", "div#m-x-content", "div[jscontroller][data-mcpr]", "div.YzCcne"],
+    "streaming": [],
+    "citationLinks": ["div[data-attrid='AIOverview'] a[href^='http']", "div#m-x-content a[href^='http']"],
+    "fanouts": [],
+    "loginWall": []
+  }
+}

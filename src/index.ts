@@ -1,0 +1,21 @@
+// Library entry: use GetFound programmatically or from your own Claude tools.
+export * from "./config/schema.js";
+export { loadConfig, saveConfig, configExists, configPath, dataDir, projectRoot } from "./config/load.js";
+export { openDb, openMemoryDb, todayET, daysAgoET, sinceToDate, type DB } from "./db/db.js";
+export { generatePrompts } from "./prompts/generate.js";
+export { validatePrompt, promptId, TRIGGER_WORDS, type PromptDraft, type ValidationIssue } from "./prompts/validate.js";
+export { upsertPrompts, listPrompts, parsePromptsCsv, setPromptActive, type PromptRow } from "./prompts/store.js";
+export { findMentions } from "./analyze/mentions.js";
+export { classifyCitation, classifyAll, domainOf } from "./analyze/citations.js";
+export { analyzeExecution, reanalyzeAll } from "./analyze/pipeline.js";
+export * from "./metrics/compute.js";
+export { loadRuns, loadClaims, type RunFilter, type RunRow } from "./metrics/query.js";
+export { runAll, planJobs, ingestAnswer, storeExecution, type RunOptions, type RunEvent, type Driver } from "./engines/run.js";
+export { ENGINES, type EngineResult, type RunJob, type EngineMeta } from "./engines/types.js";
+export { buildSummary, promptBreakdown, type Summary } from "./report/summary.js";
+export { renderDashboard, sparkline, pct, num } from "./report/format.js";
+export { renderMarkdown } from "./report/markdown.js";
+export { diagnose, renderDiagnosis, type Diagnosis } from "./report/diagnose.js";
+export { recommend } from "./report/recommend.js";
+export { proposeConfig, minimalConfig, fetchSiteText } from "./init.js";
+export { askClaude, askClaudeJson, llmAvailable } from "./llm/client.js";

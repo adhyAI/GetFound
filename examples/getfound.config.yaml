@@ -1,0 +1,42 @@
+# Example GetFound configuration. Copy to your project root as getfound.config.yaml
+# or let `getfound init --from-url https://yoursite.com` propose one.
+version: 1
+category: project management software for small agencies
+brand:
+  name: Acme PM
+  aliases: [AcmePM, Acme Project Manager]
+  domains: [acmepm.com, blog.acmepm.com]
+competitors:
+  - { name: Asana, aliases: [], domains: [asana.com] }
+  - { name: Monday.com, aliases: [Monday], domains: [monday.com] }
+  - { name: ClickUp, aliases: [], domains: [clickup.com] }
+  - { name: Basecamp, aliases: [], domains: [basecamp.com] }
+# Brands to remove from every calculation (Profound "blacklist"). Whitelisting is deliberately not supported.
+excludeBrands: []
+topics:
+  - id: agency-pm
+    name: Project management for agencies
+    attributes: [client portals, time tracking, retainer budgeting]
+  - id: resource-planning
+    name: Resource planning & capacity
+    attributes: [capacity forecasting, utilisation reports]
+  - id: integrations
+    name: Integrations
+    attributes: [QuickBooks integration, Slack integration]
+personas: # max 3; motivations and pain points matter most
+  - id: agency-owner
+    name: Agency owner
+    description: I run a 12-person design agency. I need to see profitability per client and I am tired of tools that need an admin.
+regions: [US]
+language: en
+engines: [chatgpt, perplexity, gemini, claude] # also: aimode (Google AI Mode), aio (AI Overviews)
+citationRules: # override automatic citation categories (domain or domain/path prefix)
+  - { match: medium.com/@acmepm, category: owned }
+  - { match: agencyreviews.example, category: earned_media }
+llm:
+  model: claude-sonnet-5-6
+  fastModel: claude-haiku-5-5
+browser:
+  cdpPort: 9333
+  headless: false
+  answerTimeoutSec: 90

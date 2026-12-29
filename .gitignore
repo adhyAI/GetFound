@@ -1,0 +1,6 @@
+node_modules/
+dist/
+.getfound/
+*.log
+.env
+.DS_Store

@@ -1,0 +1,463 @@
+import fs from "node:fs";
+import path from "node:path";
+import { createInterface } from "node:readline/promises";
+import { Command } from "commander";
+import pc from "picocolors";
+import YAML from "yaml";
+import { ConfigSchema, ENGINE_IDS, PROMPT_TYPES, type EngineId, type PromptType } from "./config/schema.js";
+import { configExists, dataDir, loadConfig, saveConfig, CONFIG_FILE } from "./config/load.js";
+import { openDb, sinceToDate, todayET } from "./db/db.js";
+import { generatePrompts } from "./prompts/generate.js";
+import { validatePrompt, defaultIntent } from "./prompts/validate.js";
+import { listPrompts, parsePromptsCsv, setPromptActive, upsertPrompts } from "./prompts/store.js";
+import { reanalyzeAll } from "./analyze/pipeline.js";
+import { ingestAnswer, planJobs, runAll } from "./engines/run.js";
+import { ENGINES } from "./engines/types.js";
+import { findChrome, openChrome } from "./engines/browser/cdp.js";
+import { apiAvailable } from "./engines/api/index.js";
+import { buildSummary, promptBreakdown } from "./report/summary.js";
+import { renderDashboard, pct } from "./report/format.js";
+import { renderMarkdown } from "./report/markdown.js";
+import { diagnose } from "./report/diagnose.js";
+import { recommend } from "./report/recommend.js";
+import { minimalConfig, proposeConfig } from "./init.js";
+import { llmAvailable } from "./llm/client.js";
+import { loadRuns } from "./metrics/query.js";
+
+// node:sqlite prints an ExperimentalWarning on Node 22; keep the CLI output clean.
+process.removeAllListeners("warning");
+process.on("warning", (w) => {
+  if (w.name !== "ExperimentalWarning") console.warn(w);
+});
+
+const program = new Command();
+program.name("getfound").description("Open-source AEO engine: see how AI answer engines mention, rank and cite your brand — and what to do about it.").version("0.1.0");
+
+const fail = (msg: string): never => {
+  console.error(pc.red("✖ ") + msg);
+  process.exit(1);
+};
+
+function periodFilter(o: { since?: string; to?: string; topic?: string; tag?: string; engine?: string; persona?: string; region?: string; type?: string; intent?: string }) {
+  return { from: sinceToDate(o.since, 30), to: o.to, topicId: o.topic, tag: o.tag, engine: o.engine, personaId: o.persona, region: o.region, promptType: o.type, intent: o.intent };
+}
+
+// ---------- init ----------
+program
+  .command("init")
+  .description(`Create ${CONFIG_FILE}: brand, competitors, topics, personas (Claude proposes them from your site).`)
+  .option("--from-url <url>", "your website; Claude reads it and proposes the whole config")
+  .option("--brand <name>", "brand name (used with --from-url or for a minimal config)")
+  .option("--category <text>", "market category (minimal config)")
+  .option("--competitors <list>", "comma-separated competitor names to force-include")
+  .option("--force", "overwrite an existing config")
+  .option("-y, --yes", "do not prompt")
+  .action(async (o) => {
+    if (configExists() && !o.force) fail(`${CONFIG_FILE} already exists. Use --force to overwrite.`);
+    let cfg;
+    if (o.fromUrl) {
+      const llm = llmAvailable();
+      if (!llm.ok) fail("Claude is needed to propose a config: install Claude Code (`npm i -g @anthropic-ai/claude-code`) or set ANTHROPIC_API_KEY. Or run `getfound init --brand X --category Y` for a minimal config.");
+      console.log(pc.dim(`Reading ${o.fromUrl} and asking Claude (${llm.via}) to propose category, topics, competitors and personas…`));
+      cfg = await proposeConfig(o.fromUrl, "claude-sonnet-5-6", { brandName: o.brand, competitors: o.competitors?.split(",").map((s: string) => s.trim()) });
+    } else if (o.brand && o.category) {
+      cfg = minimalConfig(o.brand, o.fromUrl ? new URL(o.fromUrl).hostname : "", o.category);
+    } else {
+      const rl = createInterface({ input: process.stdin, output: process.stdout });
+      const url = (await rl.question("Your website URL (blank for manual setup): ")).trim();
+      if (url) {
+        rl.close();
+        console.log(pc.dim("Reading the site and asking Claude to propose a config…"));
+        cfg = await proposeConfig(/^https?:/.test(url) ? url : `https://${url}`, "claude-sonnet-5-6");
+      } else {
+        const brand = (await rl.question("Brand name: ")).trim();
+        const domain = (await rl.question("Primary domain (e.g. acme.com): ")).trim();
+        const category = (await rl.question("Market category (e.g. 'project management software for agencies'): ")).trim();
+        rl.close();
+        cfg = minimalConfig(brand, domain, category);
+      }
+    }
+    const p = saveConfig(cfg);
+    const db = openDb();
+    db.prepare(`INSERT INTO config_versions (yaml, note) VALUES (?, 'init')`).run(YAML.stringify(cfg));
+    console.log(pc.green("✔ ") + `wrote ${p}`);
+    console.log(`  category:    ${cfg.category}`);
+    console.log(`  brand:       ${cfg.brand.name} (${cfg.brand.domains.join(", ")})`);
+    console.log(`  competitors: ${cfg.competitors.map((c) => c.name).join(", ") || "(none — add some!)"}`);
+    console.log(`  topics:      ${cfg.topics.map((t) => t.name).join(" · ")}`);
+    console.log(`  personas:    ${cfg.personas.map((t) => t.name).join(" · ") || "(none)"}`);
+    console.log(pc.dim("\nReview the YAML (competitor list is a decision — wrong brands distort your share). Then: getfound prompts generate"));
+  });
+
+// ---------- prompts ----------
+const prompts = program.command("prompts").description("Build and manage the prompt library (six types, intent tags).");
+prompts
+  .command("generate")
+  .description("Generate prompts per topic with Claude (≈4 discovery, 1 competitor, 1 validation, 1 accuracy, 1 sentiment, 2 market perception per 10).")
+  .option("--per-topic <n>", "prompts per topic", "10")
+  .option("--topic <id>", "only this topic")
+  .option("--types <list>", "comma-separated subset of: " + PROMPT_TYPES.join(","))
+  .option("--dry-run", "print, do not save")
+  .action(async (o) => {
+    const cfg = loadConfig();
+    const db = openDb();
+    const drafts = await generatePrompts(cfg, { perTopic: Number(o.perTopic), topicIds: o.topic ? [o.topic] : undefined, types: o.types?.split(",") as PromptType[] | undefined });
+    let errors = 0;
+    const good = drafts.filter((d) => {
+      const issues = validatePrompt(d, cfg);
+      const errs = issues.filter((i) => i.level === "error");
+      const tag = errs.length ? pc.red("✖") : issues.length ? pc.yellow("!") : pc.green("✔");
+      console.log(`${tag} ${pc.dim(d.topicId.padEnd(16))} ${pc.cyan(d.type.padEnd(17))} ${d.text}`);
+      for (const i of issues) console.log(`     ${i.level === "error" ? pc.red(i.message) : pc.yellow(i.message)}`);
+      if (errs.length) errors++;
+      return !errs.length;
+    });
+    if (o.dryRun) return;
+    const r = upsertPrompts(db, good);
+    console.log(pc.green(`\n✔ saved ${r.added} new prompts (${r.existing} already existed${errors ? `, ${errors} rejected` : ""}). Total active: ${listPrompts(db).length}`));
+    console.log(pc.dim("Next: getfound login   (one-time sign-in to the engines)  →  getfound run"));
+  });
+prompts
+  .command("list")
+  .option("--topic <id>")
+  .option("--type <type>")
+  .option("--tag <tag>")
+  .option("--json", "JSON output")
+  .action((o) => {
+    const rows = listPrompts(openDb(), { topicId: o.topic, type: o.type, tag: o.tag });
+    if (o.json) return console.log(JSON.stringify(rows, null, 2));
+    for (const r of rows) console.log(`${pc.dim(r.id)}  ${r.topic_id.padEnd(16)} ${pc.cyan(r.type.padEnd(17))} ${r.intent.padEnd(13)} ${r.text}`);
+    console.log(pc.dim(`${rows.length} prompts`));
+  });
+prompts
+  .command("add <text>")
+  .requiredOption("--topic <id>")
+  .requiredOption("--type <type>", PROMPT_TYPES.join("|"))
+  .option("--tags <list>", "comma-separated extra tags")
+  .action((text, o) => {
+    const cfg = loadConfig();
+    const type = o.type as PromptType;
+    const d = { text, topicId: o.topic, type, intent: defaultIntent(type), tags: [`intent:${defaultIntent(type)}`, `type:${type}`, ...(o.tags?.split(",") ?? [])] };
+    const issues = validatePrompt(d, cfg);
+    for (const i of issues) console.log(i.level === "error" ? pc.red("✖ " + i.message) : pc.yellow("! " + i.message));
+    if (issues.some((i) => i.level === "error")) fail("prompt rejected");
+    upsertPrompts(openDb(), [d]);
+    console.log(pc.green("✔ added"));
+  });
+prompts
+  .command("import <csv>")
+  .description("Import CSV with columns topic,prompt,type,tags (tags separated by ;)")
+  .action((file) => {
+    const cfg = loadConfig();
+    const drafts = parsePromptsCsv(fs.readFileSync(file, "utf8"));
+    const good = drafts.filter((d) => {
+      const errs = validatePrompt(d, cfg).filter((i) => i.level === "error");
+      if (errs.length) console.log(pc.red(`✖ ${d.text} — ${errs.map((e) => e.message).join("; ")}`));
+      return !errs.length;
+    });
+    const r = upsertPrompts(openDb(), good);
+    console.log(pc.green(`✔ imported ${r.added} new (${r.existing} existing, ${drafts.length - good.length} rejected)`));
+  });
+prompts
+  .command("validate")
+  .description("Re-validate every prompt against the current config")
+  .action(() => {
+    const cfg = loadConfig();
+    let bad = 0;
+    for (const r of listPrompts(openDb())) {
+      const issues = validatePrompt({ text: r.text, type: r.type, intent: r.intent, topicId: r.topic_id }, cfg);
+      if (!issues.length) continue;
+      if (issues.some((i) => i.level === "error")) bad++;
+      console.log(`${pc.dim(r.id)} ${r.text}`);
+      for (const i of issues) console.log(`   ${i.level === "error" ? pc.red(i.message) : pc.yellow(i.message)}`);
+    }
+    console.log(bad ? pc.red(`${bad} prompts with errors`) : pc.green("✔ no errors"));
+  });
+prompts
+  .command("pause <id>")
+  .action((id) => (setPromptActive(openDb(), id, false), console.log("paused")));
+prompts
+  .command("resume <id>")
+  .action((id) => (setPromptActive(openDb(), id, true), console.log("resumed")));
+
+// ---------- login / doctor ----------
+program
+  .command("login")
+  .description("Open the dedicated GetFound Chrome profile on each engine so you can sign in once.")
+  .option("--engines <list>", "comma-separated subset")
+  .action(async (o) => {
+    const cfg = loadConfig();
+    const engines = ((o.engines?.split(",") as EngineId[]) ?? cfg.engines).filter((e) => ENGINE_IDS.includes(e));
+    const chrome = await openChrome(cfg, { headless: false });
+    for (const e of engines) {
+      const page = await chrome.context.newPage();
+      await page.goto(ENGINES[e].url.replace(/\?.*$/, ""), { waitUntil: "domcontentloaded" }).catch(() => {});
+    }
+    console.log(pc.green("✔ Chrome is open with one tab per engine."));
+    console.log("  Sign in to each (ChatGPT, Perplexity, Gemini, Claude; Google for AI Mode). Close the window when done — sessions persist in the GetFound profile.");
+    console.log(pc.dim("  Profile: " + (cfg.browser.profileDir ?? "~/.getfound/chrome-profile")));
+    await chrome.browser.close().catch(() => {}); // disconnect only; Chrome stays open for the user
+  });
+
+program
+  .command("doctor")
+  .description("Check Chrome, Claude access, API keys, config and database.")
+  .action(() => {
+    const ok = (s: string) => console.log(pc.green("✔ ") + s),
+      warn = (s: string) => console.log(pc.yellow("! ") + s);
+    try {
+      ok(`Chrome: ${findChrome()}`);
+    } catch (e) {
+      warn((e as Error).message);
+    }
+    const llm = llmAvailable();
+    llm.ok ? ok(`Claude available via ${llm.via === "api" ? "ANTHROPIC_API_KEY" : "claude CLI"}`) : warn("Claude not available — set ANTHROPIC_API_KEY or install Claude Code (needed for prompt generation, brand discovery, sentiment, recommendations)");
+    for (const e of ENGINE_IDS) console.log(`  ${apiAvailable(e) ? pc.green("api ") : pc.dim("ui  ")} ${e}`);
+    if (configExists()) {
+      try {
+        const cfg = loadConfig();
+        ok(`config: ${cfg.brand.name} · ${cfg.topics.length} topics · ${cfg.competitors.length} competitors · engines ${cfg.engines.join(",")}`);
+        const db = openDb();
+        const n = (db.prepare(`SELECT COUNT(*) n FROM executions`).get() as { n: number }).n;
+        ok(`db: ${listPrompts(db).length} active prompts · ${n} executions · ${path.join(dataDir(), "getfound.db")}`);
+      } catch (e) {
+        warn((e as Error).message);
+      }
+    } else warn(`no ${CONFIG_FILE} here — run getfound init`);
+  });
+
+// ---------- run ----------
+program
+  .command("run")
+  .description("Execute today's cycle: every active prompt × engine × region × persona. Idempotent per ET day; resumable.")
+  .option("--engines <list>", "comma-separated subset of " + ENGINE_IDS.join(","))
+  .option("--driver <d>", "cdp (your Chrome, default) | api (keys required)", "cdp")
+  .option("--tag <tag>", "only prompts with this tag")
+  .option("--topic <id>", "only this topic")
+  .option("--limit <n>", "only the first n prompts (smoke test)")
+  .option("--force", "re-run even if today's execution exists")
+  .option("--no-llm", "skip Claude analysis (string matching only)")
+  .option("--plan", "show the execution matrix and exit")
+  .action(async (o) => {
+    const cfg = loadConfig();
+    const db = openDb();
+    const engines = o.engines ? (o.engines.split(",") as EngineId[]) : undefined;
+    if (engines) for (const e of engines) if (!ENGINE_IDS.includes(e)) fail(`unknown engine ${e}`);
+    const opts = { engines, driver: o.driver, tag: o.tag, topicId: o.topic, limit: o.limit ? Number(o.limit) : undefined, force: !!o.force, llm: o.llm !== false };
+    if (o.plan) {
+      const { jobs, skipped } = planJobs(db, cfg, opts);
+      console.log(`${jobs.length} executions to run today (${skipped} already done). By engine: ${JSON.stringify(Object.fromEntries(Object.entries(jobs.reduce((a: Record<string, number>, j) => ((a[j.engine] = (a[j.engine] ?? 0) + 1), a), {}))))}`);
+      return;
+    }
+    let done = 0,
+      total = 0;
+    const t0 = Date.now();
+    await runAll(db, cfg, {
+      ...opts,
+      onEvent: (e) => {
+        if (e.type === "plan") {
+          total = e.total;
+          console.log(pc.bold(`Running ${e.total} executions`) + pc.dim(` (${e.skipped} already done today) — ${Object.entries(e.byEngine).map(([k, v]) => `${k}:${v}`).join(" ")}`));
+          if (e.total && o.driver !== "api") console.log(pc.dim("Using your Chrome (GetFound profile). Leave the window alone while it runs; ~20–40s per execution."));
+        } else if (e.type === "done") {
+          done++;
+          const r = e.result;
+          const mark = r.status === "ok" ? pc.green("✔") : r.status === "empty" ? pc.yellow("∅") : pc.red("✖");
+          console.log(`${mark} ${String(done).padStart(3)}/${total} ${e.job.engine.padEnd(10)} ${pc.dim(e.job.promptId)} ${e.job.promptText.slice(0, 60).padEnd(60)} ${pc.dim(`${(e.ms / 1000).toFixed(0)}s · ${r.citations.length} cites`)}${r.error ? pc.red(" " + r.error) : ""}`);
+        } else if (e.type === "engine-blocked") {
+          console.log(pc.red(`✖ ${e.engine}: stopping this engine — ${e.reason}`));
+        } else if (e.type === "finish") {
+          console.log(pc.bold(`\nDone: ${e.ok} ok, ${e.failed} failed in ${((Date.now() - t0) / 60000).toFixed(1)} min.`) + pc.dim("  → getfound dashboard"));
+        }
+      },
+    });
+  });
+
+program
+  .command("ingest")
+  .description("Store an answer captured by other means (e.g. Claude in Chrome). Reads answer text from --file or stdin.")
+  .requiredOption("--prompt <id>")
+  .requiredOption("--engine <engine>")
+  .option("--file <path>", "text file with the answer")
+  .option("--citations <list>", "comma-separated URLs")
+  .option("--fanouts <list>", "comma-separated search queries shown by the engine")
+  .option("--persona <id>", "", "")
+  .option("--region <r>")
+  .option("--date <YYYY-MM-DD>")
+  .option("--no-llm")
+  .action(async (o) => {
+    const cfg = loadConfig();
+    const text = o.file ? fs.readFileSync(o.file, "utf8") : fs.readFileSync(0, "utf8");
+    const id = await ingestAnswer(openDb(), cfg, { promptId: o.prompt, engine: o.engine, answerText: text, citations: o.citations?.split(",").map((s: string) => s.trim()).filter(Boolean), fanouts: o.fanouts?.split(",").map((s: string) => s.trim()).filter(Boolean), personaId: o.persona, region: o.region, date: o.date, driver: "claude-in-chrome", llm: o.llm !== false });
+    console.log(pc.green(`✔ stored execution ${id}`));
+  });
+
+program
+  .command("reanalyze")
+  .description("Recompute mentions/citations/claims for stored answers (after changing brands, aliases, competitors or citation rules).")
+  .option("--since <d>", "e.g. 30d")
+  .option("--no-llm")
+  .action(async (o) => {
+    const cfg = loadConfig();
+    const n = await reanalyzeAll(openDb(), cfg, { since: o.since ? sinceToDate(o.since) : undefined, llm: o.llm !== false, onProgress: (i, n) => process.stdout.write(`\r${i}/${n}`) });
+    console.log(pc.green(`\n✔ reanalyzed ${n} executions`));
+  });
+
+// ---------- dashboard & reports ----------
+const filterOpts = (c: Command) =>
+  c
+    .option("--since <d>", "7d | 4w | YYYY-MM-DD (default 30d)")
+    .option("--to <YYYY-MM-DD>")
+    .option("--topic <id>")
+    .option("--tag <tag>")
+    .option("--engine <engine>")
+    .option("--persona <id>", "'' for baseline only")
+    .option("--region <r>")
+    .option("--type <promptType>")
+    .option("--intent <commercial|informational>");
+
+filterOpts(program.command("dashboard").description("Terminal dashboard: visibility, rank, share of voice, position, citations, competitors, sentiment."))
+  .option("--json", "machine-readable summary")
+  .option("--md [file]", "write a Markdown report (default .getfound/reports/<date>.md)")
+  .action((o) => {
+    const cfg = loadConfig();
+    const s = buildSummary(openDb(), cfg, periodFilter(o));
+    if (o.json) return console.log(JSON.stringify(s, null, 2));
+    if (o.md) {
+      const file = typeof o.md === "string" ? o.md : path.join(dataDir(), "reports", `${todayET()}.md`);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, renderMarkdown(s));
+      console.log(pc.green("✔ ") + file);
+      return;
+    }
+    console.log(renderDashboard(s));
+  });
+
+filterOpts(program.command("competitors").description("Head-to-head by topic: who AI names where you are absent."))
+  .option("--json")
+  .action((o) => {
+    const cfg = loadConfig();
+    const db = openDb();
+    const f = periodFilter(o);
+    const s = buildSummary(db, cfg, f);
+    if (o.json) return console.log(JSON.stringify({ overall: s.competitors, topics: s.topics }, null, 2));
+    console.log(pc.bold("Overall"));
+    s.competitors.forEach((c, i) => console.log(`  #${i + 1} ${(c.brand === cfg.brand.name ? pc.cyan(c.brand) : c.brand).padEnd(30)} vis ${pct(c.visibility).padStart(5)}  sov ${pct(c.shareOfVoice).padStart(5)}  pos ${c.avgPosition?.toFixed(1) ?? "—"}`));
+    for (const t of cfg.topics) {
+      const runs = loadRuns(db, { ...f, topicId: t.id });
+      if (!runs.length) continue;
+      const sub = buildSummary(db, cfg, { ...f, topicId: t.id });
+      console.log(pc.bold(`\n${t.name}`) + pc.dim(`  (${runs.length} runs)`));
+      sub.competitors.slice(0, 6).forEach((c, i) => console.log(`  #${i + 1} ${(c.brand === cfg.brand.name ? pc.cyan(c.brand) : c.brand).padEnd(30)} ${pct(c.visibility).padStart(5)}`));
+      const lost = runs.filter((r) => r.brands.length && !r.brands.some((b) => b.toLowerCase() === cfg.brand.name.toLowerCase()));
+      if (lost.length) console.log(pc.dim(`  absent in ${lost.length}/${runs.length} answers that named a brand; they named: ${[...new Set(lost.flatMap((r) => r.brands))].slice(0, 6).join(", ")}`));
+    }
+  });
+
+filterOpts(program.command("citations").description("Where AI's citations come from: categories, domains, your share, competitor pages to study."))
+  .option("--category <c>", "only this category (owned|competition|social|earned_media|earned_institutions|pr_wire|other|custom)")
+  .option("--json")
+  .action((o) => {
+    const cfg = loadConfig();
+    const runs = loadRuns(openDb(), periodFilter(o));
+    const cits = runs.flatMap((r) => r.citations.map((c) => ({ ...c, engine: r.engine, promptId: r.promptId }))).filter((c) => !o.category || c.category === o.category);
+    if (o.json) return console.log(JSON.stringify(cits, null, 2));
+    const byUrl = new Map<string, { n: number; category: string; engines: Set<string> }>();
+    for (const c of cits) {
+      const e = byUrl.get(c.url) ?? { n: 0, category: c.category, engines: new Set() };
+      e.n++;
+      e.engines.add(c.engine);
+      byUrl.set(c.url, e);
+    }
+    console.log(pc.bold(`${cits.length} citations across ${runs.length} runs`));
+    for (const [url, v] of [...byUrl.entries()].sort((a, b) => b[1].n - a[1].n).slice(0, 40)) console.log(`${String(v.n).padStart(4)}  ${v.category.padEnd(19)} ${[...v.engines].join(",").padEnd(22)} ${url}`);
+  });
+
+filterOpts(program.command("prompts-report").description("Per-prompt visibility (lowest first) — where you lose."))
+  .option("--json")
+  .action((o) => {
+    const cfg = loadConfig();
+    const rows = promptBreakdown(openDb(), cfg, periodFilter(o));
+    if (o.json) return console.log(JSON.stringify(rows, null, 2));
+    for (const r of rows) console.log(`${pct(r.visibility).padStart(5)}  ${pc.dim(r.promptId)} ${pc.cyan(r.type.padEnd(17))} ${r.text.slice(0, 70).padEnd(70)} ${pc.dim(r.brandsSeen.join(", "))}`);
+  });
+
+program
+  .command("diagnose")
+  .description("Six-question visibility-drop diagnosis (platforms → topics → prompts → citations → scope → action).")
+  .option("--window <days>", "compare last N days with the N before", "7")
+  .option("--json")
+  .action((o) => {
+    const cfg = loadConfig();
+    const d = diagnose(openDb(), cfg, { windowDays: Number(o.window) });
+    console.log(o.json ? JSON.stringify(d, null, 2) : d.text);
+  });
+
+program
+  .command("recommend")
+  .description("Weekly action brief (Claude): top opportunities, one of four actions each, owner, pages to study, measurable check.")
+  .option("--since <d>", "data window (default 14d)")
+  .option("--no-write", "print only")
+  .action(async (o) => {
+    const cfg = loadConfig();
+    console.log(pc.dim("Asking Claude for this week's brief…"));
+    const r = await recommend(openDb(), cfg, { since: o.since ? sinceToDate(o.since) : undefined, write: o.write !== false });
+    console.log(r.markdown);
+    if (r.path) console.log(pc.green("✔ ") + r.path);
+  });
+
+filterOpts(program.command("export").description("Export raw executions (with mentions and citations) or the summary."))
+  .option("--format <f>", "json | csv | md", "json")
+  .option("--out <file>")
+  .action((o) => {
+    const cfg = loadConfig();
+    const db = openDb();
+    const f = periodFilter(o);
+    let body: string;
+    if (o.format === "md") body = renderMarkdown(buildSummary(db, cfg, f));
+    else {
+      const runs = loadRuns(db, f);
+      const answers = new Map((db.prepare(`SELECT id, answer_text, fanouts, screenshot_path, driver FROM executions`).all() as any[]).map((r) => [r.id, r]));
+      const rows = runs.map((r) => ({ ...r, answer: answers.get(r.executionId)?.answer_text ?? "", fanouts: JSON.parse(answers.get(r.executionId)?.fanouts ?? "[]"), screenshot: answers.get(r.executionId)?.screenshot_path ?? null, driver: answers.get(r.executionId)?.driver }));
+      if (o.format === "csv") {
+        const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+        body = ["executionId,runDate,engine,region,personaId,promptId,topicId,promptType,intent,brands,citations,answer", ...rows.map((r) => [r.executionId, r.runDate, r.engine, r.region, r.personaId, r.promptId, r.topicId, r.promptType, r.intent, r.brands.join("|"), r.citations.map((c) => c.url).join("|"), r.answer].map(esc).join(","))].join("\n");
+      } else body = JSON.stringify(rows, null, 2);
+    }
+    if (o.out) {
+      fs.writeFileSync(o.out, body);
+      console.log(pc.green("✔ ") + o.out);
+    } else console.log(body);
+  });
+
+program
+  .command("snapshot")
+  .description("Freeze the current config as a version (Profound: topic/tag/brand changes re-map history; snapshots keep a record).")
+  .option("--note <text>")
+  .action((o) => {
+    const cfg = loadConfig();
+    openDb().prepare(`INSERT INTO config_versions (yaml, note) VALUES (?, ?)`).run(YAML.stringify(cfg), o.note ?? null);
+    console.log(pc.green("✔ snapshot saved"));
+  });
+
+program
+  .command("schedule")
+  .description("Print the command to run `getfound run` daily (Windows Task Scheduler / cron / launchd).")
+  .option("--hour <h>", "local hour", "6")
+  .action((o) => {
+    const cwd = process.cwd();
+    const h = Number(o.hour);
+    console.log(pc.bold("Daily run — pick your platform:\n"));
+    console.log(pc.cyan("Windows (Task Scheduler):"));
+    console.log(`  schtasks /Create /SC DAILY /ST ${String(h).padStart(2, "0")}:00 /TN "GetFound AEO run" /TR "cmd /c cd /d \\"${cwd}\\" && npx getfound run"`);
+    console.log(pc.cyan("\nmacOS / Linux (cron):"));
+    console.log(`  (crontab -l 2>/dev/null; echo "0 ${h} * * * cd '${cwd}' && npx getfound run >> .getfound/run.log 2>&1") | crontab -`);
+    console.log(pc.dim("\nRuns use your Chrome profile; the machine must be awake and logged in. Or pass --driver api for a headless, key-based run."));
+  });
+
+program
+  .command("config")
+  .description("Print the effective config (validated).")
+  .action(() => console.log(YAML.stringify(ConfigSchema.parse(loadConfig()))));
+
+program.parseAsync(process.argv).catch((err) => fail(err instanceof Error ? err.message : String(err)));
