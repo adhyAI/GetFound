@@ -12,7 +12,7 @@
   "mcpServers": {
     "getfound": {
       "command": "npx",
-      "args": ["-y", "-p", "github:adhyAI/GetFound", "getfound-mcp"]
+      "args": ["-y", "-p", "https://github.com/adhyAI/GetFound/tarball/main", "getfound-mcp"]
     }
   }
 }
