@@ -1,5 +1,5 @@
 node_modules/
-dist/
+# dist/ is committed until the package is published on npm, so install-from-GitHub works
 .getfound/
 *.log
 .env

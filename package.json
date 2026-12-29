@@ -43,8 +43,7 @@
     "dev": "tsx src/cli.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "prepublishOnly": "pnpm build && pnpm test",
-    "prepare": "node -e \"require('fs').existsSync('dist/cli.js')||require('child_process').execSync('npx tsup',{stdio:'inherit'})\""
+    "prepublishOnly": "pnpm build && pnpm test"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.80.0",
