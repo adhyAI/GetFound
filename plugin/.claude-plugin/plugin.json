@@ -1,18 +1,44 @@
 {
   "name": "getfound",
-  "version": "0.1.0",
-  "description": "Run your entire AEO (Answer Engine Optimization) program from Claude Code: set up tracking, capture ChatGPT/Perplexity/Gemini/Claude/Google AI Mode answers from your own browser, score visibility like Profound does, diagnose drops, and get weekly action briefs — no SaaS, no front end.",
-  "author": { "name": "GetFound contributors" },
+  "version": "0.2.0",
+  "description": "One-stop open-source GTM engine for AI startups, run from Claude Code: AEO measurement (how ChatGPT/Perplexity/Gemini/Claude/Google AI Mode mention, rank and cite you, captured from your own browser and scored like Profound), plus the whole growth loop — market research, ICP, positioning, campaigns, an agent editorial desk with owner approval, site audit, question map, articles, publishing, link earning, search performance, events, funnels, tracked links, A/B tests, publish checks and a growth log. No SaaS, no front end.",
+  "author": {
+    "name": "GetFound contributors"
+  },
   "homepage": "https://github.com/adhyAI/GetFound",
   "repository": "https://github.com/adhyAI/GetFound",
   "license": "MIT",
-  "keywords": ["aeo", "seo", "geo", "ai-visibility", "chatgpt", "perplexity"],
+  "keywords": [
+    "gtm",
+    "growth",
+    "marketing",
+    "aeo",
+    "seo",
+    "geo",
+    "ai-visibility",
+    "chatgpt",
+    "perplexity",
+    "icp",
+    "content",
+    "site-audit",
+    "experiments"
+  ],
   "commands": "./commands",
+  "agents": [
+    "./agents/lens-writer.md",
+    "./agents/fact-checker.md",
+    "./agents/desk-editor.md"
+  ],
   "skills": "./skills",
   "mcpServers": {
     "getfound": {
       "command": "npx",
-      "args": ["-y", "-p", "https://github.com/adhyAI/GetFound/tarball/main", "getfound-mcp"]
+      "args": [
+        "-y",
+        "-p",
+        "https://github.com/adhyAI/GetFound/tarball/main",
+        "getfound-mcp"
+      ]
     }
   }
 }

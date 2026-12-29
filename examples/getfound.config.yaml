@@ -40,3 +40,24 @@ browser:
   cdpPort: 9333
   headless: false
   answerTimeoutSec: 90
+
+# Go-to-market settings read by the gtm-* skills (all optional).
+gtm:
+  relationship: owner            # owner | client | affiliate | partner | none — anything but owner needs a disclosure
+  disclosure: ""                 # exact sentence every piece carries when relationship is not owner
+  markets: [US]                  # where the readers are; publish-check looks up their rules
+  channels: { main: linkedin, support: email, library: blog }
+  tracking:
+    affiliateParam: sid1         # sub-id parameter on partner links (PartnerStack: sid1)
+    affiliateUrl: ""             # partner/referral link the tracked page link forwards to
+    signupEvent: signup          # key event name in analytics
+  lenses:                        # readers the editorial desk writes for (default: one per persona)
+    - id: outcomes
+      site: acmepm.com/guides
+      reader: Agency owner paying the bill
+      question: What does it cost and when does it pay back?
+      give: A formula with their own numbers
+  voiceCards: []                 # Markdown voice cards for idea-to-post, e.g. docs/voice/founder.md
+  signatureFormat: ""            # the brand's recurring video structure, once scene-finder settles one
+  publishing: { repo: "", cms: "", branchPrefix: content/ }
+  neverSay: [game-changer, seamless, unlock]

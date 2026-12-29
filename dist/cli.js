@@ -1,79 +1,122 @@
 #!/usr/bin/env node
-
-// src/cli.ts
-import fs5 from "fs";
-import path6 from "path";
-import { createInterface } from "readline/promises";
-import { Command } from "commander";
-import pc2 from "picocolors";
-import YAML2 from "yaml";
+var __defProp = Object.defineProperty;
+var __getOwnPropNames = Object.getOwnPropertyNames;
+var __esm = (fn, res) => function __init() {
+  return fn && (res = (0, fn[__getOwnPropNames(fn)[0]])(fn = 0)), res;
+};
+var __export = (target, all) => {
+  for (var name in all)
+    __defProp(target, name, { get: all[name], enumerable: true });
+};
 
 // src/config/schema.ts
 import { z } from "zod";
-var ENGINE_IDS = ["chatgpt", "perplexity", "gemini", "claude", "aimode", "aio"];
-var PROMPT_TYPES = ["discovery", "competitor", "validation", "accuracy", "sentiment", "market_perception"];
-var BrandSchema = z.object({
-  name: z.string().min(1),
-  aliases: z.array(z.string()).default([]),
-  domains: z.array(z.string()).default([])
-});
-var PersonaSchema = z.object({
-  id: z.string().min(1),
-  name: z.string().min(1),
-  /** Short description injected before the prompt, e.g. "I am a CTO at a 50-person fintech startup." Motivations and pain points matter most. */
-  description: z.string().min(1).max(600)
-});
-var TopicSchema = z.object({
-  id: z.string().min(1),
-  name: z.string().min(1),
-  /** What you want AI to say about you in this topic (attributes). Used by the prompt generator. */
-  attributes: z.array(z.string()).default([])
-});
-var CitationRuleSchema = z.object({
-  /** domain or domain/path prefix, e.g. "g2.com" or "medium.com/@yourbrand" */
-  match: z.string().min(1),
-  category: z.string().min(1)
-});
-var ConfigSchema = z.object({
-  version: z.literal(1).default(1),
-  category: z.string().min(1).describe("Market category, e.g. 'project management software for agencies'"),
-  brand: BrandSchema,
-  competitors: z.array(BrandSchema).default([]),
-  /** Brands to exclude from every calculation (Profound's "blacklist"). */
-  excludeBrands: z.array(z.string()).default([]),
-  topics: z.array(TopicSchema).min(1),
-  personas: z.array(PersonaSchema).max(3).default([]),
-  regions: z.array(z.string()).min(1).default(["US"]),
-  language: z.string().default("en"),
-  engines: z.array(z.enum(ENGINE_IDS)).min(1).default(["chatgpt", "perplexity", "gemini", "claude"]),
-  citationRules: z.array(CitationRuleSchema).default([]),
-  llm: z.object({
-    model: z.string().default("claude-sonnet-5-6"),
-    fastModel: z.string().default("claude-haiku-5-5")
-  }).default({}),
-  browser: z.object({
-    /** Path to a Chrome/Chromium/Edge binary. Auto-detected if omitted. */
-    executablePath: z.string().optional(),
-    /** Dedicated persistent profile directory. Defaults to ~/.getfound/chrome-profile */
-    profileDir: z.string().optional(),
-    cdpPort: z.number().int().default(9333),
-    headless: z.boolean().default(false),
-    /** Seconds to wait for an answer to finish streaming. */
-    answerTimeoutSec: z.number().default(90)
-  }).default({})
-});
 function trackedBrands(cfg) {
   const ex = new Set(cfg.excludeBrands.map((b) => b.toLowerCase()));
   return [cfg.brand, ...cfg.competitors].filter((b) => !ex.has(b.name.toLowerCase()));
 }
+var ENGINE_IDS, PROMPT_TYPES, BrandSchema, PersonaSchema, TopicSchema, CitationRuleSchema, LensSchema, GtmSchema, ConfigSchema;
+var init_schema = __esm({
+  "src/config/schema.ts"() {
+    "use strict";
+    ENGINE_IDS = ["chatgpt", "perplexity", "gemini", "claude", "aimode", "aio"];
+    PROMPT_TYPES = ["discovery", "competitor", "validation", "accuracy", "sentiment", "market_perception"];
+    BrandSchema = z.object({
+      name: z.string().min(1),
+      aliases: z.array(z.string()).default([]),
+      domains: z.array(z.string()).default([])
+    });
+    PersonaSchema = z.object({
+      id: z.string().min(1),
+      name: z.string().min(1),
+      /** Short description injected before the prompt, e.g. "I am a CTO at a 50-person fintech startup." Motivations and pain points matter most. */
+      description: z.string().min(1).max(600)
+    });
+    TopicSchema = z.object({
+      id: z.string().min(1),
+      name: z.string().min(1),
+      /** What you want AI to say about you in this topic (attributes). Used by the prompt generator. */
+      attributes: z.array(z.string()).default([])
+    });
+    CitationRuleSchema = z.object({
+      /** domain or domain/path prefix, e.g. "g2.com" or "medium.com/@yourbrand" */
+      match: z.string().min(1),
+      category: z.string().min(1)
+    });
+    LensSchema = z.object({
+      id: z.string().min(1),
+      /** Site or section the article is published on, e.g. "blog.acme.com" or "acme.com/guides". */
+      site: z.string().default(""),
+      /** The reader in one line, e.g. "Owner paying the bill". */
+      reader: z.string().min(1),
+      /** The one question this lens owns, e.g. "What does it cost and when does it pay back?" */
+      question: z.string().min(1),
+      /** What the reader leaves with, e.g. "A formula with their own numbers". */
+      give: z.string().default("")
+    });
+    GtmSchema = z.object({
+      /** owner = your own product; client/affiliate/partner = you promote someone else's and must disclose it. */
+      relationship: z.enum(["owner", "client", "affiliate", "partner", "none"]).default("owner"),
+      /** Exact disclosure sentence every piece uses when relationship is not owner. */
+      disclosure: z.string().default(""),
+      /** Countries the readers are in; publish-check looks up their rules (US, DE, ...). */
+      markets: z.array(z.string()).default(["US"]),
+      channels: z.object({ main: z.string().default("linkedin"), support: z.string().default("email"), library: z.string().default("blog") }).default({}),
+      tracking: z.object({
+        /** Sub-id parameter on partner links (PartnerStack: sid1). */
+        affiliateParam: z.string().default("sid1"),
+        /** Partner/referral link the tracked page link forwards to, if any. */
+        affiliateUrl: z.string().default(""),
+        /** Name of the signup key event in analytics. */
+        signupEvent: z.string().default("signup")
+      }).default({}),
+      /** Readers the editorial desk writes for. Default: the brand site and the first persona. */
+      lenses: z.array(LensSchema).default([]),
+      /** Paths to voice cards (Markdown) for idea-to-post. */
+      voiceCards: z.array(z.string()).default([]),
+      /** The brand's recurring video/story structure, if it has one (see gtm-scene-finder). */
+      signatureFormat: z.string().default(""),
+      publishing: z.object({ repo: z.string().default(""), cms: z.string().default(""), branchPrefix: z.string().default("content/") }).default({}),
+      /** Words the brand never uses, from creative-strategy's brand card. */
+      neverSay: z.array(z.string()).default([])
+    });
+    ConfigSchema = z.object({
+      version: z.literal(1).default(1),
+      category: z.string().min(1).describe("Market category, e.g. 'project management software for agencies'"),
+      brand: BrandSchema,
+      competitors: z.array(BrandSchema).default([]),
+      /** Brands to exclude from every calculation (Profound's "blacklist"). */
+      excludeBrands: z.array(z.string()).default([]),
+      topics: z.array(TopicSchema).min(1),
+      personas: z.array(PersonaSchema).max(3).default([]),
+      regions: z.array(z.string()).min(1).default(["US"]),
+      language: z.string().default("en"),
+      engines: z.array(z.enum(ENGINE_IDS)).min(1).default(["chatgpt", "perplexity", "gemini", "claude"]),
+      citationRules: z.array(CitationRuleSchema).default([]),
+      llm: z.object({
+        model: z.string().default("claude-sonnet-5-6"),
+        fastModel: z.string().default("claude-haiku-5-5")
+      }).default({}),
+      browser: z.object({
+        /** Path to a Chrome/Chromium/Edge binary. Auto-detected if omitted. */
+        executablePath: z.string().optional(),
+        /** Dedicated persistent profile directory. Defaults to ~/.getfound/chrome-profile */
+        profileDir: z.string().optional(),
+        cdpPort: z.number().int().default(9333),
+        headless: z.boolean().default(false),
+        /** Seconds to wait for an answer to finish streaming. */
+        answerTimeoutSec: z.number().default(90)
+      }).default({}),
+      gtm: GtmSchema.default({})
+    });
+  }
+});
 
 // src/config/load.ts
 import fs from "fs";
 import path from "path";
 import os from "os";
 import YAML from "yaml";
-var CONFIG_FILE = "getfound.config.yaml";
-var DATA_DIR = ".getfound";
 function projectRoot(cwd = process.env.GETFOUND_ROOT || process.cwd()) {
   let dir = cwd;
   for (; ; ) {
@@ -121,8 +164,396 @@ function saveConfig(cfg, root = projectRoot()) {
 function configExists(root = process.env.GETFOUND_ROOT || process.cwd()) {
   return fs.existsSync(path.join(root, CONFIG_FILE));
 }
+var CONFIG_FILE, DATA_DIR;
+var init_load = __esm({
+  "src/config/load.ts"() {
+    "use strict";
+    init_schema();
+    CONFIG_FILE = "getfound.config.yaml";
+    DATA_DIR = ".getfound";
+  }
+});
+
+// src/engines/browser/cdp.ts
+import { spawn } from "child_process";
+import fs2 from "fs";
+import path3 from "path";
+import os2 from "os";
+import { chromium } from "playwright-core";
+function findChrome(explicit) {
+  if (explicit && fs2.existsSync(explicit)) return explicit;
+  if (process.env.GETFOUND_CHROME && fs2.existsSync(process.env.GETFOUND_CHROME)) return process.env.GETFOUND_CHROME;
+  const candidates = [];
+  if (process.platform === "win32") {
+    const pf = [process.env["PROGRAMFILES"], process.env["PROGRAMFILES(X86)"], process.env["LOCALAPPDATA"]].filter(Boolean);
+    for (const base of pf) {
+      candidates.push(path3.join(base, "Google", "Chrome", "Application", "chrome.exe"));
+      candidates.push(path3.join(base, "Google", "Chrome Beta", "Application", "chrome.exe"));
+      candidates.push(path3.join(base, "Chromium", "Application", "chrome.exe"));
+      candidates.push(path3.join(base, "BraveSoftware", "Brave-Browser", "Application", "brave.exe"));
+      candidates.push(path3.join(base, "Microsoft", "Edge", "Application", "msedge.exe"));
+    }
+  } else if (process.platform === "darwin") {
+    candidates.push(
+      "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+      "/Applications/Chromium.app/Contents/MacOS/Chromium",
+      "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
+      "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"
+    );
+  } else {
+    candidates.push("/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium", "/usr/bin/chromium-browser", "/snap/bin/chromium", "/usr/bin/brave-browser", "/usr/bin/microsoft-edge");
+  }
+  const hit = candidates.find((c) => fs2.existsSync(c));
+  if (!hit) throw new Error("Could not find Chrome/Chromium/Brave/Edge. Install Chrome or set browser.executablePath in getfound.config.yaml (or GETFOUND_CHROME env).");
+  return hit;
+}
+function profileDir(cfg) {
+  const d2 = cfg.browser.profileDir ?? path3.join(homeDir(), "chrome-profile");
+  fs2.mkdirSync(d2, { recursive: true });
+  return d2;
+}
+async function cdpAlive(port) {
+  try {
+    const r = await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(1500) });
+    return r.ok;
+  } catch {
+    return false;
+  }
+}
+async function openChrome(cfg, opts = {}) {
+  const port = cfg.browser.cdpPort;
+  let child;
+  let spawned = false;
+  if (!await cdpAlive(port)) {
+    const exe = findChrome(cfg.browser.executablePath);
+    const args = [
+      `--remote-debugging-port=${port}`,
+      `--user-data-dir=${profileDir(cfg)}`,
+      "--no-first-run",
+      "--no-default-browser-check",
+      "--disable-background-timer-throttling",
+      "--disable-renderer-backgrounding",
+      "--disable-features=TranslateUI",
+      "--window-size=1280,900",
+      "--remote-allow-origins=*"
+    ];
+    if (opts.headless ?? cfg.browser.headless) args.push("--headless=new");
+    child = spawn(exe, args, { detached: process.platform !== "win32", stdio: "ignore" });
+    child.unref();
+    spawned = true;
+    const t0 = Date.now();
+    while (!await cdpAlive(port)) {
+      if (Date.now() - t0 > 2e4) throw new Error(`Chrome did not open a CDP endpoint on port ${port} within 20s.`);
+      await new Promise((r) => setTimeout(r, 300));
+    }
+  }
+  const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, { timeout: 15e3 });
+  const context = browser.contexts()[0] ?? await browser.newContext();
+  return {
+    browser,
+    context,
+    spawned,
+    async close() {
+      try {
+        await browser.close();
+      } catch {
+      }
+      if (spawned && child && !child.killed) {
+        try {
+          process.platform === "win32" ? spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" }) : child.kill();
+        } catch {
+        }
+      }
+    }
+  };
+}
+function screenshotsDir(root) {
+  const d2 = path3.join(root ?? process.cwd(), ".getfound", "screenshots");
+  fs2.mkdirSync(d2, { recursive: true });
+  return d2;
+}
+var init_cdp = __esm({
+  "src/engines/browser/cdp.ts"() {
+    "use strict";
+    init_load();
+  }
+});
+
+// src/gtm/html.ts
+var html_exports = {};
+__export(html_exports, {
+  Robots: () => Robots,
+  UA: () => UA,
+  bareHost: () => bareHost,
+  decodeEntities: () => decodeEntities,
+  httpFetcher: () => httpFetcher,
+  mapLimit: () => mapLimit,
+  parsePage: () => parsePage,
+  safeUrl: () => safeUrl
+});
+function decodeEntities(s) {
+  return s.replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&#(\d+);/g, (_, d2) => String.fromCodePoint(Number(d2)));
+}
+function parseAttrs(raw) {
+  const out = {};
+  const re = /([\w:-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g;
+  let m;
+  while (m = re.exec(raw)) out[m[1].toLowerCase()] = decodeEntities(m[2] ?? m[3] ?? m[4] ?? "");
+  return out;
+}
+function bareHost(host) {
+  return host.replace(/^www\./, "").toLowerCase();
+}
+function parsePage(html, baseUrl) {
+  const info = {
+    title: "",
+    description: "",
+    canonical: "",
+    robotsMeta: "",
+    h1: 0,
+    h2: 0,
+    headings: [],
+    tables: 0,
+    images: 0,
+    imagesWithoutAlt: 0,
+    links: [],
+    jsonLdTypes: [],
+    invalidJsonLd: false,
+    dated: /datePublished|dateModified|<time[\s>]/i.test(html),
+    author: /"author"\s*:\s*[[{]|rel=["']author["']|class=["'][^"']*\bauthor\b/i.test(html),
+    text: "",
+    words: 0
+  };
+  const base = baseUrl ? safeUrl(baseUrl) : null;
+  const re = /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<!DOCTYPE[^>]*>|<(\/?)([a-zA-Z][\w:-]*)([^>]*)>|([^<]+)/g;
+  let m;
+  const skipStack = [];
+  let inTitle = false;
+  let heading = null;
+  let link = null;
+  let text = "";
+  const addText = (t) => {
+    if (skipStack.length) return;
+    text += t;
+    if (heading) heading.text += t;
+    else if (info.headings.length) info.headings[info.headings.length - 1].body += t;
+    if (link) link.text += t;
+  };
+  while (m = re.exec(html)) {
+    if (m[4] !== void 0) {
+      if (inTitle && !skipStack.length) info.title += decodeEntities(m[4]);
+      else addText(decodeEntities(m[4]));
+      continue;
+    }
+    if (m[2] === void 0) continue;
+    const closing = m[1] === "/";
+    const tag = m[2].toLowerCase();
+    const attrs = closing ? {} : parseAttrs(m[3] || "");
+    if (!closing && RAW.has(tag) && !/\/\s*$/.test(m[3] || "")) {
+      const end = html.toLowerCase().indexOf(`</${tag}`, re.lastIndex);
+      const inner = end === -1 ? "" : html.slice(re.lastIndex, end);
+      if (tag === "script" && /ld\+json/i.test(attrs.type || "")) {
+        try {
+          const j = JSON.parse(inner.trim());
+          const nodes = [].concat(j["@graph"] ?? j);
+          for (const n of nodes) info.jsonLdTypes.push([].concat(n?.["@type"] ?? "untyped").join("/"));
+        } catch {
+          info.invalidJsonLd = true;
+        }
+      }
+      re.lastIndex = end === -1 ? html.length : end;
+      continue;
+    }
+    if (closing) {
+      if (tag === "title") inTitle = false;
+      if (skipStack.length && skipStack[skipStack.length - 1] === tag) {
+        skipStack.pop();
+        continue;
+      }
+      if (skipStack.length) continue;
+      if (heading && tag === `h${heading.level}`) heading = null;
+      if (tag === "a" && link) {
+        link.text = link.text.replace(/\s+/g, " ").trim();
+        info.links.push(link);
+        link = null;
+      }
+      if (BLOCK.has(tag)) addText("\n");
+      continue;
+    }
+    if (tag === "title" && !skipStack.length) inTitle = true;
+    else if (tag === "meta") {
+      const key = (attrs.name || attrs.property || "").toLowerCase();
+      if (key === "description" && !info.description) info.description = attrs.content || "";
+      if (key === "robots") info.robotsMeta = attrs.content || "";
+    } else if (tag === "link" && /(^|\s)canonical(\s|$)/i.test(attrs.rel || "")) info.canonical = attrs.href || "";
+    if (SKIP.has(tag)) {
+      skipStack.push(tag);
+      continue;
+    }
+    if (skipStack.length) continue;
+    if (/^h[1-3]$/.test(tag)) {
+      heading = { level: Number(tag[1]), text: "", body: "" };
+      info.headings.push(heading);
+      if (tag === "h1") info.h1++;
+      if (tag === "h2") info.h2++;
+    } else if (tag === "table") info.tables++;
+    else if (tag === "img") {
+      info.images++;
+      if (!("alt" in attrs)) info.imagesWithoutAlt++;
+    } else if (tag === "a" && attrs.href) {
+      const href = attrs.href.trim();
+      if (!/^(#|javascript:|mailto:|tel:)/i.test(href)) {
+        const abs = base ? safeUrl(href, base.href) : safeUrl(href);
+        link = { href: abs?.href ?? href, text: "", internal: !!(abs && base && bareHost(abs.host) === bareHost(base.host)) };
+      }
+    }
+    if (BLOCK.has(tag) && tag !== "br") addText("\n");
+    if (tag === "br") addText("\n");
+  }
+  info.title = info.title.replace(/\s+/g, " ").trim();
+  for (const h of info.headings) {
+    h.text = h.text.replace(/\s+/g, " ").trim();
+    h.body = h.body.replace(/[ \t]+/g, " ").replace(/\n\s*\n+/g, "\n").trim();
+  }
+  info.text = text.replace(/[ \t]+/g, " ").replace(/\n\s*\n+/g, "\n").trim();
+  info.words = info.text ? info.text.split(/\s+/).length : 0;
+  return info;
+}
+function safeUrl(u, base) {
+  try {
+    return new URL(u, base);
+  } catch {
+    return null;
+  }
+}
+function matchRule(rule, path8) {
+  const esc = rule.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*");
+  return new RegExp("^" + esc.replace(/\\\$$/, "$")).test(path8);
+}
+async function mapLimit(items, limit, fn) {
+  const out = new Array(items.length);
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, async () => {
+      while (next < items.length) {
+        const i = next++;
+        out[i] = await fn(items[i], i);
+      }
+    })
+  );
+  return out;
+}
+var RAW, SKIP, BLOCK, Robots, UA, httpFetcher;
+var init_html = __esm({
+  "src/gtm/html.ts"() {
+    "use strict";
+    RAW = /* @__PURE__ */ new Set(["script", "style", "noscript", "template", "svg"]);
+    SKIP = /* @__PURE__ */ new Set(["nav", "footer", "header"]);
+    BLOCK = /* @__PURE__ */ new Set(["p", "li", "td", "th", "div", "section", "article", "table", "figcaption", "dd", "dt", "br", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre"]);
+    Robots = class {
+      groups = [];
+      constructor(text) {
+        let cur = null;
+        let lastWasAgent = false;
+        for (const raw of text.split(/\r?\n/)) {
+          const line = raw.replace(/#.*$/, "").trim();
+          if (!line) continue;
+          const i = line.indexOf(":");
+          if (i === -1) continue;
+          const key = line.slice(0, i).trim().toLowerCase();
+          const val = line.slice(i + 1).trim();
+          if (key === "user-agent") {
+            if (!cur || !lastWasAgent) {
+              cur = { agents: [], rules: [] };
+              this.groups.push(cur);
+            }
+            cur.agents.push(val.toLowerCase());
+            lastWasAgent = true;
+          } else if ((key === "allow" || key === "disallow") && cur) {
+            cur.rules.push({ allow: key === "allow", path: val });
+            lastWasAgent = false;
+          } else lastWasAgent = false;
+        }
+      }
+      canFetch(agent, path8) {
+        const a = agent.toLowerCase();
+        let group = this.groups.filter((g) => g.agents.some((n) => n !== "*" && a.includes(n))).sort((x, y) => Math.max(...y.agents.map((s) => s.length)) - Math.max(...x.agents.map((s) => s.length)))[0];
+        if (!group) group = this.groups.find((g) => g.agents.includes("*"));
+        if (!group) return true;
+        let best = null;
+        for (const r of group.rules) {
+          if (!r.path) continue;
+          if (matchRule(r.path, path8) && (!best || r.path.length > best.path.length || r.path.length === best.path.length && r.allow)) best = r;
+        }
+        return best ? best.allow : true;
+      }
+    };
+    UA = "Mozilla/5.0 (compatible; GetFound/0.2; +https://github.com/adhyAI/GetFound)";
+    httpFetcher = async (url) => {
+      try {
+        const r = await fetch(url, { redirect: "follow", headers: { "user-agent": UA, accept: "text/html,application/xml,text/plain,*/*" }, signal: AbortSignal.timeout(3e4) });
+        return { status: r.status, url: r.url, redirected: r.redirected || r.url !== url, xRobots: r.headers.get("x-robots-tag") || "", body: await r.text() };
+      } catch (e) {
+        return { status: 0, url, redirected: false, xRobots: "", body: "", error: e instanceof Error ? e.message : String(e) };
+      }
+    };
+  }
+});
+
+// src/gtm/render.ts
+var render_exports = {};
+__export(render_exports, {
+  renderedFetcher: () => renderedFetcher
+});
+async function renderedFetcher(cfg) {
+  const session = await openChrome(cfg, { headless: true });
+  const page = await session.context.newPage();
+  let chain = Promise.resolve();
+  const fetch2 = (url) => {
+    if (/robots\.txt$|\.xml(\?|$)|\.txt(\?|$)/i.test(url)) return httpFetcher(url);
+    const run = async () => {
+      try {
+        const resp = await page.goto(url, { waitUntil: "networkidle", timeout: 45e3 }).catch(() => page.goto(url, { waitUntil: "domcontentloaded", timeout: 2e4 }));
+        await page.waitForTimeout(400);
+        return { status: resp?.status() ?? 0, url: page.url(), redirected: page.url() !== url, xRobots: resp?.headers()["x-robots-tag"] ?? "", body: await page.content() };
+      } catch (e) {
+        return { status: 0, url, redirected: false, xRobots: "", body: "", error: e instanceof Error ? e.message : String(e) };
+      }
+    };
+    const p = chain.then(run, run);
+    chain = p.catch(() => {
+    });
+    return p;
+  };
+  return {
+    fetch: fetch2,
+    close: async () => {
+      await page.close().catch(() => {
+      });
+      await session.close();
+    }
+  };
+}
+var init_render = __esm({
+  "src/gtm/render.ts"() {
+    "use strict";
+    init_cdp();
+    init_html();
+  }
+});
+
+// src/cli.ts
+init_schema();
+init_load();
+import fs6 from "fs";
+import path7 from "path";
+import { createInterface } from "readline/promises";
+import { Command } from "commander";
+import pc3 from "picocolors";
+import YAML2 from "yaml";
 
 // src/db/db.ts
+init_load();
 import path2 from "path";
 
 // src/db/schema.ts
@@ -212,15 +643,37 @@ CREATE TABLE IF NOT EXISTS unmapped_brands (
   seen INTEGER NOT NULL DEFAULT 1,
   last_seen TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+-- Growth log: the shared memory of the GTM skills. One row per decision, piece, test, question,
+-- article, visibility reading, link ask, event or lesson. Rows are added, never overwritten.
+CREATE TABLE IF NOT EXISTS gtm_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tab TEXT NOT NULL,                    -- products|content|tests|questions|articles|visibility|links|events|lessons
+  data TEXT NOT NULL,                   -- JSON object
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS ix_log_tab ON gtm_log(tab);
+
+-- Editorial desk: articles waiting for the owner. Only the owner sets 'approved'.
+CREATE TABLE IF NOT EXISTS desk_articles (
+  id TEXT PRIMARY KEY,
+  status TEXT NOT NULL DEFAULT 'review', -- review|approved|changes|dropped|published
+  title TEXT NOT NULL DEFAULT '',
+  reader TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  url TEXT NOT NULL DEFAULT '',
+  data TEXT NOT NULL,                   -- full article JSON (see gtm-editorial-desk/references/article-format.md)
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 `;
 
 // src/db/db.ts
 var { DatabaseSync } = process.getBuiltinModule("node:sqlite");
 function openDb(root) {
   const file = path2.join(dataDir(root), "getfound.db");
-  const db = new DatabaseSync(file);
-  db.exec(SCHEMA_SQL);
-  return db;
+  const db2 = new DatabaseSync(file);
+  db2.exec(SCHEMA_SQL);
+  return db2;
 }
 function todayET(d2 = /* @__PURE__ */ new Date()) {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }).format(d2);
@@ -291,6 +744,7 @@ function llmAvailable() {
 }
 
 // src/prompts/validate.ts
+init_schema();
 var TRIGGER_WORDS = [
   "tool",
   "tools",
@@ -427,12 +881,12 @@ Generate exactly ${opts.perTopic} prompts for this topic. Return ONLY a JSON arr
 }
 
 // src/prompts/store.ts
-function upsertPrompts(db, drafts) {
-  const ins = db.prepare(
+function upsertPrompts(db2, drafts) {
+  const ins = db2.prepare(
     `INSERT INTO prompts (id, topic_id, text, type, intent, tags) VALUES (?, ?, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET type = excluded.type, intent = excluded.intent, tags = excluded.tags, active = 1`
   );
-  const exists = db.prepare(`SELECT 1 FROM prompts WHERE id = ?`);
+  const exists = db2.prepare(`SELECT 1 FROM prompts WHERE id = ?`);
   let added = 0, existing = 0;
   for (const d2 of drafts) {
     const id = promptId(d2.text, d2.topicId);
@@ -442,12 +896,12 @@ function upsertPrompts(db, drafts) {
   }
   return { added, existing };
 }
-function listPrompts(db, filter = {}) {
-  const rows = db.prepare(`SELECT * FROM prompts ORDER BY topic_id, type, created_at`).all();
+function listPrompts(db2, filter = {}) {
+  const rows = db2.prepare(`SELECT * FROM prompts ORDER BY topic_id, type, created_at`).all();
   return rows.map((r) => ({ ...r, tags: JSON.parse(r.tags), active: !!r.active })).filter((r) => filter.activeOnly ?? true ? r.active : true).filter((r) => !filter.topicId || r.topic_id === filter.topicId).filter((r) => !filter.type || r.type === filter.type).filter((r) => !filter.tag || r.tags.includes(filter.tag));
 }
-function setPromptActive(db, id, active) {
-  db.prepare(`UPDATE prompts SET active = ? WHERE id = ?`).run(active ? 1 : 0, id);
+function setPromptActive(db2, id, active) {
+  db2.prepare(`UPDATE prompts SET active = ? WHERE id = ?`).run(active ? 1 : 0, id);
 }
 function parsePromptsCsv(csv, defaultType = "discovery") {
   const lines = csv.split(/\r?\n/).filter((l) => l.trim());
@@ -487,7 +941,11 @@ function splitCsv(line) {
   return out;
 }
 
+// src/analyze/pipeline.ts
+init_schema();
+
 // src/analyze/mentions.ts
+init_schema();
 function escapeRe(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -587,6 +1045,7 @@ function isEngineOrJunkUrl(u) {
 }
 
 // src/analyze/extract.ts
+init_schema();
 async function extractWithLlm(answer, cfg, opts) {
   const names = trackedBrands(cfg).map((b) => b.name);
   const prompt = `You analyse an AI answer engine's response for brand monitoring in the category "${cfg.category}".
@@ -609,13 +1068,13 @@ ${answer.slice(0, 12e3)}
 }
 
 // src/analyze/pipeline.ts
-async function analyzeExecution(db, cfg, executionId, opts = {}) {
-  const ex = db.prepare(`SELECT e.*, p.type AS prompt_type FROM executions e JOIN prompts p ON p.id = e.prompt_id WHERE e.id = ?`).get(executionId);
+async function analyzeExecution(db2, cfg, executionId, opts = {}) {
+  const ex = db2.prepare(`SELECT e.*, p.type AS prompt_type FROM executions e JOIN prompts p ON p.id = e.prompt_id WHERE e.id = ?`).get(executionId);
   if (!ex || ex.status !== "ok") return;
   const answer = ex.answer_text ?? "";
-  db.prepare(`DELETE FROM mentions WHERE execution_id = ?`).run(executionId);
-  db.prepare(`DELETE FROM citations WHERE execution_id = ?`).run(executionId);
-  db.prepare(`DELETE FROM claims WHERE execution_id = ?`).run(executionId);
+  db2.prepare(`DELETE FROM mentions WHERE execution_id = ?`).run(executionId);
+  db2.prepare(`DELETE FROM citations WHERE execution_id = ?`).run(executionId);
+  db2.prepare(`DELETE FROM claims WHERE execution_id = ?`).run(executionId);
   let mentions = findMentions(answer, cfg);
   const trackedNames = new Set(trackedBrands(cfg).map((b) => b.name.toLowerCase()));
   const excluded = new Set(cfg.excludeBrands.map((b) => b.toLowerCase()));
@@ -625,20 +1084,20 @@ async function analyzeExecution(db, cfg, executionId, opts = {}) {
       const x = await extractWithLlm(answer, cfg, { wantClaims });
       const discovered = x.brands.filter((b) => !trackedNames.has(b.toLowerCase()) && !excluded.has(b.toLowerCase()));
       mentions = mergePositions(mentions, discovered, answer);
-      const up = db.prepare(`INSERT INTO unmapped_brands (name, seen, last_seen) VALUES (?, 1, datetime('now')) ON CONFLICT(name) DO UPDATE SET seen = seen + 1, last_seen = datetime('now')`);
+      const up = db2.prepare(`INSERT INTO unmapped_brands (name, seen, last_seen) VALUES (?, 1, datetime('now')) ON CONFLICT(name) DO UPDATE SET seen = seen + 1, last_seen = datetime('now')`);
       for (const d2 of discovered) up.run(d2);
-      const ic = db.prepare(`INSERT INTO claims (execution_id, brand, text, polarity, theme) VALUES (?, ?, ?, ?, ?)`);
+      const ic = db2.prepare(`INSERT INTO claims (execution_id, brand, text, polarity, theme) VALUES (?, ?, ?, ?, ?)`);
       for (const c of x.claims) if (trackedNames.has(c.brand.toLowerCase())) ic.run(executionId, canonical(c.brand, cfg), c.text, c.polarity, c.theme ?? "");
     } catch (err) {
       process.stderr.write(`  (llm extraction skipped for execution ${executionId}: ${err.message.split("\n")[0]})
 `);
     }
   }
-  const im = db.prepare(`INSERT OR REPLACE INTO mentions (execution_id, brand, position, tracked) VALUES (?, ?, ?, ?)`);
+  const im = db2.prepare(`INSERT OR REPLACE INTO mentions (execution_id, brand, position, tracked) VALUES (?, ?, ?, ?)`);
   for (const m of mentions) im.run(executionId, m.brand, m.position, trackedNames.has(m.brand.toLowerCase()) ? 1 : 0);
   const urls = safeJson(ex.answer_html ? extractUrls(ex.answer_html) : [], []);
   const cits = classifyAll(urls.filter((u) => !isEngineOrJunkUrl(u)), cfg);
-  const icit = db.prepare(`INSERT INTO citations (execution_id, url, domain, category, position) VALUES (?, ?, ?, ?, ?)`);
+  const icit = db2.prepare(`INSERT INTO citations (execution_id, url, domain, category, position) VALUES (?, ?, ?, ?, ?)`);
   for (const c of cits) icit.run(executionId, c.url, c.domain, c.category, c.position);
 }
 function canonical(name, cfg) {
@@ -662,11 +1121,11 @@ function extractUrls(html) {
   while (m = re.exec(t)) out.push(m[0].replace(/[.,;:]+$/, ""));
   return out;
 }
-async function reanalyzeAll(db, cfg, opts = {}) {
-  const rows = db.prepare(`SELECT id FROM executions WHERE status = 'ok' ${opts.since ? "AND run_date >= ?" : ""} ORDER BY id`).all(...opts.since ? [opts.since] : []);
+async function reanalyzeAll(db2, cfg, opts = {}) {
+  const rows = db2.prepare(`SELECT id FROM executions WHERE status = 'ok' ${opts.since ? "AND run_date >= ?" : ""} ORDER BY id`).all(...opts.since ? [opts.since] : []);
   let i = 0;
   for (const r of rows) {
-    await analyzeExecution(db, cfg, r.id, opts);
+    await analyzeExecution(db2, cfg, r.id, opts);
     opts.onProgress?.(++i, rows.length);
   }
   return rows.length;
@@ -682,109 +1141,15 @@ var ENGINES = {
   aio: { id: "aio", name: "Google AI Overviews", url: "https://www.google.com/search?q=", showsFanouts: false }
 };
 
-// src/engines/browser/cdp.ts
-import { spawn } from "child_process";
-import fs2 from "fs";
-import path3 from "path";
-import os2 from "os";
-import { chromium } from "playwright-core";
-function findChrome(explicit) {
-  if (explicit && fs2.existsSync(explicit)) return explicit;
-  if (process.env.GETFOUND_CHROME && fs2.existsSync(process.env.GETFOUND_CHROME)) return process.env.GETFOUND_CHROME;
-  const candidates = [];
-  if (process.platform === "win32") {
-    const pf = [process.env["PROGRAMFILES"], process.env["PROGRAMFILES(X86)"], process.env["LOCALAPPDATA"]].filter(Boolean);
-    for (const base of pf) {
-      candidates.push(path3.join(base, "Google", "Chrome", "Application", "chrome.exe"));
-      candidates.push(path3.join(base, "Google", "Chrome Beta", "Application", "chrome.exe"));
-      candidates.push(path3.join(base, "Chromium", "Application", "chrome.exe"));
-      candidates.push(path3.join(base, "BraveSoftware", "Brave-Browser", "Application", "brave.exe"));
-      candidates.push(path3.join(base, "Microsoft", "Edge", "Application", "msedge.exe"));
-    }
-  } else if (process.platform === "darwin") {
-    candidates.push(
-      "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-      "/Applications/Chromium.app/Contents/MacOS/Chromium",
-      "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
-      "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"
-    );
-  } else {
-    candidates.push("/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium", "/usr/bin/chromium-browser", "/snap/bin/chromium", "/usr/bin/brave-browser", "/usr/bin/microsoft-edge");
-  }
-  const hit = candidates.find((c) => fs2.existsSync(c));
-  if (!hit) throw new Error("Could not find Chrome/Chromium/Brave/Edge. Install Chrome or set browser.executablePath in getfound.config.yaml (or GETFOUND_CHROME env).");
-  return hit;
-}
-function profileDir(cfg) {
-  const d2 = cfg.browser.profileDir ?? path3.join(homeDir(), "chrome-profile");
-  fs2.mkdirSync(d2, { recursive: true });
-  return d2;
-}
-async function cdpAlive(port) {
-  try {
-    const r = await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(1500) });
-    return r.ok;
-  } catch {
-    return false;
-  }
-}
-async function openChrome(cfg, opts = {}) {
-  const port = cfg.browser.cdpPort;
-  let child;
-  let spawned = false;
-  if (!await cdpAlive(port)) {
-    const exe = findChrome(cfg.browser.executablePath);
-    const args = [
-      `--remote-debugging-port=${port}`,
-      `--user-data-dir=${profileDir(cfg)}`,
-      "--no-first-run",
-      "--no-default-browser-check",
-      "--disable-background-timer-throttling",
-      "--disable-renderer-backgrounding",
-      "--disable-features=TranslateUI",
-      "--window-size=1280,900",
-      "--remote-allow-origins=*"
-    ];
-    if (opts.headless ?? cfg.browser.headless) args.push("--headless=new");
-    child = spawn(exe, args, { detached: process.platform !== "win32", stdio: "ignore" });
-    child.unref();
-    spawned = true;
-    const t0 = Date.now();
-    while (!await cdpAlive(port)) {
-      if (Date.now() - t0 > 2e4) throw new Error(`Chrome did not open a CDP endpoint on port ${port} within 20s.`);
-      await new Promise((r) => setTimeout(r, 300));
-    }
-  }
-  const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, { timeout: 15e3 });
-  const context = browser.contexts()[0] ?? await browser.newContext();
-  return {
-    browser,
-    context,
-    spawned,
-    async close() {
-      try {
-        await browser.close();
-      } catch {
-      }
-      if (spawned && child && !child.killed) {
-        try {
-          process.platform === "win32" ? spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" }) : child.kill();
-        } catch {
-        }
-      }
-    }
-  };
-}
-function screenshotsDir(root) {
-  const d2 = path3.join(root ?? process.cwd(), ".getfound", "screenshots");
-  fs2.mkdirSync(d2, { recursive: true });
-  return d2;
-}
+// src/engines/run.ts
+init_cdp();
 
 // src/engines/browser/driver.ts
 import fs3 from "fs";
 import path4 from "path";
 import { fileURLToPath } from "url";
+init_load();
+init_cdp();
 
 // src/engines/browser/selectors.json
 var selectors_default = {
@@ -1243,13 +1608,13 @@ async function anthropic(prompt, region) {
 }
 
 // src/engines/run.ts
-function planJobs(db, cfg, opts) {
+function planJobs(db2, cfg, opts) {
   const runDate = opts.date ?? todayET();
   const engines = opts.engines ?? cfg.engines;
-  let prompts2 = listPrompts(db, { tag: opts.tag, topicId: opts.topicId });
+  let prompts2 = listPrompts(db2, { tag: opts.tag, topicId: opts.topicId });
   if (opts.limit) prompts2 = prompts2.slice(0, opts.limit);
   const personas = [{ id: "", description: "" }, ...cfg.personas];
-  const exists = db.prepare(`SELECT status FROM executions WHERE prompt_id = ? AND engine = ? AND region = ? AND persona_id = ? AND run_date = ?`);
+  const exists = db2.prepare(`SELECT status FROM executions WHERE prompt_id = ? AND engine = ? AND region = ? AND persona_id = ? AND run_date = ?`);
   const jobs = [];
   let skipped = 0;
   for (const p of prompts2)
@@ -1268,8 +1633,8 @@ ${p.text}` : p.text;
         }
   return { jobs, skipped };
 }
-function storeExecution(db, job, driver, r, ms) {
-  db.prepare(
+function storeExecution(db2, job, driver, r, ms) {
+  db2.prepare(
     `INSERT INTO executions (prompt_id, engine, region, persona_id, run_date, driver, model, status, answer_text, answer_html, screenshot_path, fanouts, error, duration_ms)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(prompt_id, engine, region, persona_id, run_date) DO UPDATE SET
@@ -1277,12 +1642,12 @@ function storeExecution(db, job, driver, r, ms) {
        answer_html = excluded.answer_html, screenshot_path = excluded.screenshot_path, fanouts = excluded.fanouts,
        error = excluded.error, duration_ms = excluded.duration_ms, created_at = datetime('now')`
   ).run(job.promptId, job.engine, job.region, job.personaId, job.runDate, driver, r.model ?? null, r.status, r.answerText, JSON.stringify(r.citations), r.screenshotPath ?? null, JSON.stringify(r.fanouts), r.error ?? null, ms);
-  return db.prepare(`SELECT id FROM executions WHERE prompt_id = ? AND engine = ? AND region = ? AND persona_id = ? AND run_date = ?`).get(job.promptId, job.engine, job.region, job.personaId, job.runDate).id;
+  return db2.prepare(`SELECT id FROM executions WHERE prompt_id = ? AND engine = ? AND region = ? AND persona_id = ? AND run_date = ?`).get(job.promptId, job.engine, job.region, job.personaId, job.runDate).id;
 }
-async function runAll(db, cfg, opts = {}) {
+async function runAll(db2, cfg, opts = {}) {
   const emit = opts.onEvent ?? (() => {
   });
-  const { jobs, skipped } = planJobs(db, cfg, opts);
+  const { jobs, skipped } = planJobs(db2, cfg, opts);
   const byEngine = {};
   for (const j of jobs) (byEngine[j.engine] ??= []).push(j);
   emit({ type: "plan", total: jobs.length, skipped, byEngine: Object.fromEntries(Object.entries(byEngine).map(([k, v]) => [k, v.length])) });
@@ -1311,11 +1676,11 @@ async function runAll(db, cfg, opts = {}) {
           const t0 = Date.now();
           const r = useApi ? await runViaApi(job, job.region) : await runInBrowser(page, job, cfg);
           const ms = Date.now() - t0;
-          const id = storeExecution(db, job, useApi ? "api" : "cdp", r, ms);
+          const id = storeExecution(db2, job, useApi ? "api" : "cdp", r, ms);
           if (r.status === "ok") {
             ok++;
             consecutiveBlocked = 0;
-            await analyzeExecution(db, cfg, id, { llm: opts.llm });
+            await analyzeExecution(db2, cfg, id, { llm: opts.llm });
           } else {
             failed++;
             if (r.status === "blocked") consecutiveBlocked++;
@@ -1338,14 +1703,20 @@ async function runAll(db, cfg, opts = {}) {
   emit({ type: "finish", ok, failed });
   return { ok, failed };
 }
-async function ingestAnswer(db, cfg, args) {
-  const p = db.prepare(`SELECT text FROM prompts WHERE id = ?`).get(args.promptId);
+async function ingestAnswer(db2, cfg, args) {
+  const p = db2.prepare(`SELECT text FROM prompts WHERE id = ?`).get(args.promptId);
   if (!p) throw new Error(`unknown prompt id ${args.promptId}`);
   const job = { promptId: args.promptId, promptText: p.text, sentText: p.text, engine: args.engine, region: args.region ?? cfg.regions[0], personaId: args.personaId ?? "", runDate: args.date ?? todayET() };
-  const id = storeExecution(db, job, args.driver ?? "manual", { answerText: args.answerText, citations: args.citations ?? [], fanouts: args.fanouts ?? [], status: args.answerText.trim() ? "ok" : "empty" }, 0);
-  await analyzeExecution(db, cfg, id, { llm: args.llm });
+  const id = storeExecution(db2, job, args.driver ?? "manual", { answerText: args.answerText, citations: args.citations ?? [], fanouts: args.fanouts ?? [], status: args.answerText.trim() ? "ok" : "empty" }, 0);
+  await analyzeExecution(db2, cfg, id, { llm: args.llm });
   return id;
 }
+
+// src/cli.ts
+init_cdp();
+
+// src/report/summary.ts
+init_schema();
 
 // src/metrics/compute.ts
 function mean(xs) {
@@ -1444,17 +1815,17 @@ function where(f) {
   if (f.promptId) w.push("p.id = ?"), a.push(f.promptId);
   return { sql: w.join(" AND "), args: a };
 }
-function loadRuns(db, f = {}) {
+function loadRuns(db2, f = {}) {
   const { sql, args } = where(f);
-  const ex = db.prepare(
+  const ex = db2.prepare(
     `SELECT e.id, e.prompt_id, e.engine, e.run_date, e.region, e.persona_id, p.topic_id, p.type, p.intent, p.tags
        FROM executions e JOIN prompts p ON p.id = e.prompt_id WHERE ${sql} ORDER BY e.run_date, e.id`
   ).all(...args);
   if (!ex.length) return [];
   const ids = ex.map((r) => r.id);
   const ph = ids.map(() => "?").join(",");
-  const ments = db.prepare(`SELECT execution_id, brand, position FROM mentions WHERE execution_id IN (${ph}) ORDER BY position`).all(...ids);
-  const cits = db.prepare(`SELECT execution_id, url, domain, category FROM citations WHERE execution_id IN (${ph}) ORDER BY position`).all(...ids);
+  const ments = db2.prepare(`SELECT execution_id, brand, position FROM mentions WHERE execution_id IN (${ph}) ORDER BY position`).all(...ids);
+  const cits = db2.prepare(`SELECT execution_id, url, domain, category FROM citations WHERE execution_id IN (${ph}) ORDER BY position`).all(...ids);
   const mBy = /* @__PURE__ */ new Map();
   for (const m of ments) (mBy.get(m.execution_id) ?? mBy.set(m.execution_id, []).get(m.execution_id)).push(m.brand);
   const cBy = /* @__PURE__ */ new Map();
@@ -1476,9 +1847,9 @@ function loadRuns(db, f = {}) {
   }));
   return f.tag ? rows.filter((r) => r.tags.includes(f.tag)) : rows;
 }
-function loadClaims(db, f = {}) {
+function loadClaims(db2, f = {}) {
   const { sql, args } = where(f);
-  return db.prepare(
+  return db2.prepare(
     `SELECT e.engine, c.brand, c.polarity, c.theme, c.text, e.run_date AS runDate
        FROM claims c JOIN executions e ON e.id = c.execution_id JOIN prompts p ON p.id = e.prompt_id WHERE ${sql}`
   ).all(...args);
@@ -1498,17 +1869,17 @@ function headline(runs, brand, brands, claims) {
     runsWithBrands: runs.filter((r) => r.brands.length).length
   };
 }
-function buildSummary(db, cfg, filter = {}) {
+function buildSummary(db2, cfg, filter = {}) {
   const to = filter.to ?? todayET();
   const from = filter.from ?? daysAgoET(30);
   const days = Math.max(1, Math.round((Date.parse(to) - Date.parse(from)) / 864e5) + 1);
   const prevTo = daysAgoET(days + Math.round((Date.parse(todayET()) - Date.parse(to)) / 864e5));
   const prevFrom = daysAgoET(2 * days - 1 + Math.round((Date.parse(todayET()) - Date.parse(to)) / 864e5));
   const f = { ...filter, from, to };
-  const runs = loadRuns(db, f);
-  const prevRuns = loadRuns(db, { ...filter, from: prevFrom, to: prevTo });
-  const claims = loadClaims(db, f);
-  const prevClaims = loadClaims(db, { ...filter, from: prevFrom, to: prevTo });
+  const runs = loadRuns(db2, f);
+  const prevRuns = loadRuns(db2, { ...filter, from: prevFrom, to: prevTo });
+  const claims = loadClaims(db2, f);
+  const prevClaims = loadClaims(db2, { ...filter, from: prevFrom, to: prevTo });
   const brand = cfg.brand.name;
   const brands = trackedBrands(cfg).map((b) => b.name);
   const byDay = /* @__PURE__ */ new Map();
@@ -1538,7 +1909,7 @@ function buildSummary(db, cfg, filter = {}) {
   const citationsByCategory = [...catCount.entries()].map(([category, count]) => ({ category, count, share: count / total })).sort((a, b) => b.count - a.count);
   const topDomains = [...domCount.entries()].map(([domain, v]) => ({ domain, category: v.category, count: v.count, share: v.count / total })).sort((a, b) => b.count - a.count).slice(0, 15);
   const topCompetitorPages = [...compPages.entries()].map(([url, count]) => ({ url, count })).sort((a, b) => b.count - a.count).slice(0, 10);
-  const unmapped = db.prepare(`SELECT name, seen FROM unmapped_brands ORDER BY seen DESC LIMIT 15`).all().filter((u) => !brands.some((b) => b.toLowerCase() === u.name.toLowerCase()));
+  const unmapped = db2.prepare(`SELECT name, seen FROM unmapped_brands ORDER BY seen DESC LIMIT 15`).all().filter((u) => !brands.some((b) => b.toLowerCase() === u.name.toLowerCase()));
   const themes = /* @__PURE__ */ new Map();
   for (const c of claims.filter((c2) => c2.brand.toLowerCase() === brand.toLowerCase())) {
     const t = themes.get(c.theme || "general") ?? { positive: 0, negative: 0 };
@@ -1546,7 +1917,7 @@ function buildSummary(db, cfg, filter = {}) {
     themes.set(c.theme || "general", t);
   }
   const sentimentThemes = [...themes.entries()].map(([theme, v]) => ({ theme, ...v })).sort((a, b) => b.positive + b.negative - (a.positive + a.negative)).slice(0, 10);
-  const promptCount = db.prepare(`SELECT COUNT(*) AS n FROM prompts WHERE active = 1`).get().n;
+  const promptCount = db2.prepare(`SELECT COUNT(*) AS n FROM prompts WHERE active = 1`).get().n;
   return {
     brand,
     period: { from, to },
@@ -1566,11 +1937,11 @@ function buildSummary(db, cfg, filter = {}) {
     filter: f
   };
 }
-function promptBreakdown(db, cfg, filter) {
-  const runs = loadRuns(db, filter);
+function promptBreakdown(db2, cfg, filter) {
+  const runs = loadRuns(db2, filter);
   const by = /* @__PURE__ */ new Map();
   for (const r of runs) (by.get(r.promptId) ?? by.set(r.promptId, []).get(r.promptId)).push(r);
-  const texts = new Map(db.prepare(`SELECT id, text FROM prompts`).all().map((p) => [p.id, p.text]));
+  const texts = new Map(db2.prepare(`SELECT id, text FROM prompts`).all().map((p) => [p.id, p.text]));
   return [...by.entries()].map(([promptId2, rs]) => ({
     promptId: promptId2,
     text: texts.get(promptId2) ?? "",
@@ -1751,16 +2122,16 @@ Unmapped brands seen: ${s.unmapped.map((u) => `${u.name} (${u.seen})`).join(", "
 
 // src/report/diagnose.ts
 var delta2 = (a, b) => a === null || b === null ? null : a - b;
-function diagnose(db, cfg, opts = {}) {
+function diagnose(db2, cfg, opts = {}) {
   const to = todayET();
   const win = opts.windowDays ?? 7;
   const from = opts.since ?? daysAgoET(win - 1);
   const bTo = daysAgoET(win);
   const bFrom = daysAgoET(2 * win - 1);
   const brand = cfg.brand.name;
-  const now = loadRuns(db, { from, to });
-  const before = loadRuns(db, { from: bFrom, to: bTo });
-  const all = loadRuns(db, { from: daysAgoET(60), to });
+  const now = loadRuns(db2, { from, to });
+  const before = loadRuns(db2, { from: bFrom, to: bTo });
+  const all = loadRuns(db2, { from: daysAgoET(60), to });
   const byDay = /* @__PURE__ */ new Map();
   for (const r of all) (byDay.get(r.runDate) ?? byDay.set(r.runDate, []).get(r.runDate)).push(r);
   const series = [...byDay.keys()].sort().map((d2) => visibility(byDay.get(d2), brand)).filter((v) => v !== null);
@@ -1779,7 +2150,7 @@ function diagnose(db, cfg, opts = {}) {
     const n = visibility(now.filter((r) => r.topicId === t.id), brand), b = visibility(before.filter((r) => r.topicId === t.id), brand);
     return { topicId: t.id, name: t.name, now: n, before: b, delta: delta2(n, b) };
   }).sort((a, b) => (a.delta ?? 0) - (b.delta ?? 0));
-  const texts = new Map(db.prepare(`SELECT id, text FROM prompts`).all().map((p) => [p.id, p.text]));
+  const texts = new Map(db2.prepare(`SELECT id, text FROM prompts`).all().map((p) => [p.id, p.text]));
   const pids = [...new Set([...now, ...before].map((r) => r.promptId))];
   const prompts2 = pids.map((id) => {
     const nr = now.filter((r) => r.promptId === id), br = before.filter((r) => r.promptId === id);
@@ -1844,13 +2215,14 @@ function renderDiagnosis(d2, cfg) {
 }
 
 // src/report/recommend.ts
+init_load();
 import fs4 from "fs";
 import path5 from "path";
-async function recommend(db, cfg, opts = {}) {
+async function recommend(db2, cfg, opts = {}) {
   const from = opts.since ?? daysAgoET(13);
-  const s = buildSummary(db, cfg, { from, to: todayET() });
-  const losing = promptBreakdown(db, cfg, { from, to: todayET() }).slice(0, 40);
-  const diag = diagnose(db, cfg, {});
+  const s = buildSummary(db2, cfg, { from, to: todayET() });
+  const losing = promptBreakdown(db2, cfg, { from, to: todayET() }).slice(0, 40);
+  const diag = diagnose(db2, cfg, {});
   const report = renderMarkdown(s);
   const prompt = `You are an AEO (Answer Engine Optimization) strategist. Using ONLY the data below, write a weekly action brief for the team at ${cfg.brand.name} (category: ${cfg.category}; site: ${cfg.brand.domains.join(", ") || "unknown"}).
 
@@ -1887,6 +2259,7 @@ ${md.trim()}
 }
 
 // src/init.ts
+init_schema();
 async function fetchSiteText(url, maxPages = 4) {
   const base = new URL(url);
   const seen = /* @__PURE__ */ new Set();
@@ -1959,15 +2332,867 @@ function minimalConfig(brandName, domain, category) {
   });
 }
 
+// src/gtm/cli.ts
+init_load();
+import fs5 from "fs";
+import path6 from "path";
+import pc2 from "picocolors";
+
+// src/gtm/site-audit.ts
+init_html();
+var AI_BOTS = ["OAI-SearchBot", "ChatGPT-User", "PerplexityBot", "Claude-SearchBot", "Googlebot", "Bingbot"];
+async function siteAudit(siteUrl, opts = {}) {
+  const get = opts.fetcher ?? httpFetcher;
+  const say = opts.onProgress ?? (() => {
+  });
+  const MAX = opts.max ?? 60;
+  const MAX_ALL = opts.maxAll ?? 1e3;
+  const start = safeUrl(/^https?:/i.test(siteUrl) ? siteUrl : `https://${siteUrl}`);
+  if (!start) throw new Error(`Not a URL: ${siteUrl}`);
+  const O = start.origin;
+  const host = start.host;
+  const local = (u) => {
+    if (!u) return null;
+    const x = safeUrl(u.trim(), O);
+    if (!x) return null;
+    return bareHost(x.host) === bareHost(host) ? O + x.pathname + x.search : null;
+  };
+  say("robots.txt");
+  const robots = await get(O + "/robots.txt");
+  const declared = (robots.body.match(/^sitemap:\s*(\S+)/gim) || []).map((l) => l.replace(/^sitemap:\s*/i, "").trim());
+  const robotsBlocksAiCrawlers = [];
+  if (robots.status === 200) {
+    const { Robots: Robots2 } = await Promise.resolve().then(() => (init_html(), html_exports));
+    const rp = new Robots2(robots.body);
+    for (const b of AI_BOTS) if (!rp.canFetch(b, "/")) robotsBlocksAiCrawlers.push(b);
+  }
+  say("sitemap");
+  const entries = [];
+  let queue = (declared.length ? declared : [O + "/sitemap.xml"]).map((u) => safeUrl(u, O)?.href ?? null).filter((x) => !!x);
+  const seen = /* @__PURE__ */ new Set();
+  let sitemapFound = false;
+  while (queue.length && seen.size < 15) {
+    const m = queue.shift();
+    if (seen.has(m)) continue;
+    seen.add(m);
+    const x = await get(m);
+    if (x.status !== 200 || !/<(urlset|sitemapindex)/i.test(x.body)) continue;
+    sitemapFound = true;
+    for (const sm of x.body.matchAll(/<sitemap>[\s\S]*?<loc>\s*([^<\s]+)\s*<\/loc>[\s\S]*?<\/sitemap>/gi)) queue.push(sm[1]);
+    for (const u of x.body.matchAll(/<url>([\s\S]*?)<\/url>/gi)) {
+      const loc = u[1].match(/<loc>\s*([^<\s]+)\s*<\/loc>/i)?.[1];
+      if (!loc) continue;
+      const mod = (u[1].match(/<lastmod>\s*([^<\s]+)\s*<\/lastmod>/i)?.[1] || "").slice(0, 10);
+      entries.push({ raw: loc, mod, host: safeUrl(loc, O)?.host ?? "" });
+    }
+  }
+  const notChecked = [];
+  if (!sitemapFound) {
+    say("no sitemap: crawling homepage links");
+    const home2 = await get(O + "/");
+    const info = parsePage(home2.body, O + "/");
+    for (const l of info.links) {
+      const u = local(l.href);
+      if (u && !entries.some((e) => local(e.raw) === u)) entries.push({ raw: u, mod: "", host });
+    }
+    notChecked.push("No sitemap was found, so the whole-site counts cover only pages linked from the homepage.");
+  }
+  const sec = (p) => "/" + (p.split("/")[1] || "");
+  const groups = {};
+  for (const e of entries) {
+    const u = local(e.raw);
+    if (!u) continue;
+    const p = safeUrl(u).pathname;
+    (groups[sec(p)] ||= []).push(u);
+  }
+  const pick = [O + "/"];
+  let round = 0;
+  while (pick.length < Math.min(MAX, entries.length + 1) && round < 500) {
+    for (const g of Object.values(groups)) if (g[round] && pick.length < MAX && !pick.includes(g[round])) pick.push(g[round]);
+    round++;
+  }
+  const all = Array.from(new Set(entries.map((e) => local(e.raw)).filter((x) => !!x))).slice(0, MAX_ALL);
+  say(`status check of ${all.length} addresses`);
+  const light = await mapLimit(all, 8, async (u) => {
+    const r = await get(u);
+    const canon = r.status === 200 ? parsePage(r.body.slice(0, 2e5), u).canonical : "";
+    return { p: safeUrl(u).pathname, s: r.status, canon };
+  });
+  const path8 = (h) => (safeUrl(h, O)?.pathname ?? "").replace(/\/$/, "");
+  const tallyL = (f) => {
+    const l = light.filter(f);
+    return { n: l.length, examples: l.slice(0, 6).map((z2) => z2.p) };
+  };
+  say(`reading ${pick.length} pages`);
+  const deep = opts.deepFetcher ?? get;
+  const pages = await mapLimit(pick, opts.deepFetcher ? 1 : 6, async (u) => {
+    const r = await deep(u);
+    const info = parsePage(r.body, u);
+    return {
+      ...info,
+      path: safeUrl(u).pathname,
+      status: r.status,
+      end: r.redirected ? safeUrl(r.url)?.pathname ?? "" : "",
+      noindex: /noindex/i.test(info.robotsMeta + " " + r.xRobots),
+      internalLinks: info.links.filter((l) => l.internal).length,
+      outboundLinks: info.links.filter((l) => !l.internal).length
+    };
+  });
+  const ok = (z2) => z2.status === 200 && !z2.noindex;
+  const names = (f) => {
+    const l = pages.filter(f);
+    return { n: l.length, examples: l.slice(0, 6).map((z2) => z2.path) };
+  };
+  const dup = (key) => {
+    const m = {};
+    for (const z2 of pages) {
+      const v = key(z2);
+      if (z2.status === 200 && v) (m[v] ||= []).push(z2.path);
+    }
+    return Object.entries(m).filter(([, v]) => v.length > 1).map(([v, l]) => ({ value: v.slice(0, 90), n: l.length, examples: l.slice(0, 5) }));
+  };
+  const mods = entries.map((e) => e.mod).filter(Boolean).sort();
+  const home = pages[0];
+  const problems = {
+    notOk: names((z2) => z2.status !== 200),
+    redirects: names((z2) => !!z2.end && z2.end !== z2.path),
+    noindex: names((z2) => z2.noindex),
+    noCanonical: names((z2) => ok(z2) && !z2.canonical),
+    canonicalElsewhere: names((z2) => ok(z2) && !!z2.canonical && path8(z2.canonical) !== z2.path.replace(/\/$/, "")),
+    noTitle: names((z2) => ok(z2) && !z2.title),
+    noDescription: names((z2) => ok(z2) && !z2.description),
+    h1NotOne: names((z2) => ok(z2) && z2.h1 !== 1),
+    thinUnder250Words: names((z2) => ok(z2) && z2.words < 250),
+    emptyWithoutJs: names((z2) => ok(z2) && z2.words < 40),
+    imagesWithoutAlt: names((z2) => z2.imagesWithoutAlt > 0),
+    noOutgoingSources: names((z2) => ok(z2) && z2.outboundLinks === 0),
+    fewInternalLinks: names((z2) => ok(z2) && z2.internalLinks < 3),
+    invalidJsonLd: names((z2) => z2.invalidJsonLd)
+  };
+  const duplicates = { title: dup((z2) => z2.title), description: dup((z2) => z2.description), opening: dup((z2) => z2.text.slice(0, 1500)) };
+  const answerReady = {
+    withTable: names((z2) => z2.tables > 0),
+    dated: names((z2) => ok(z2) && z2.dated),
+    withAuthor: names((z2) => ok(z2) && z2.author),
+    withImages: names((z2) => z2.images > 0)
+  };
+  const schema = {};
+  for (const z2 of pages) for (const t of z2.jsonLdTypes) schema[t] = (schema[t] || 0) + 1;
+  const report = {
+    site: O,
+    checked: (/* @__PURE__ */ new Date()).toISOString().slice(0, 10),
+    robotsStatus: robots.status,
+    robotsBlocksAiCrawlers,
+    sitemapsDeclared: declared,
+    sitemapFound,
+    sitemapUrls: entries.length,
+    hostMismatch: { sitemap: entries.filter((e) => e.host && e.host !== host).length, canonical: names((z2) => !!z2.canonical && (safeUrl(z2.canonical, O)?.host ?? host) !== host) },
+    sections: Object.fromEntries(Object.entries(groups).map(([k, v]) => [k, v.length])),
+    newest: mods.at(-1) || null,
+    oldest: mods[0] || null,
+    distinctDates: new Set(mods).size,
+    wholeSitemap: {
+      checked: light.length,
+      notOk: tallyL((z2) => z2.s !== 200),
+      canonicalIsHome: tallyL((z2) => z2.s === 200 && !!z2.canon && !path8(z2.canon) && !!path8(z2.p)),
+      canonicalOtherPage: tallyL((z2) => z2.s === 200 && !!z2.canon && !!path8(z2.canon) && path8(z2.canon) !== path8(z2.p))
+    },
+    sampled: pages.length,
+    problems,
+    duplicates,
+    answerReady,
+    schema,
+    homepage: { title: home?.title ?? "", description: home?.description ?? "", h1: (home?.headings ?? []).filter((h) => h.level === 1).map((h) => h.text), text: (home?.text ?? "").slice(0, 1200) },
+    sample: pages.map((z2) => ({ path: z2.path, status: z2.status, words: z2.words, h1: z2.h1, internalLinks: z2.internalLinks, outboundLinks: z2.outboundLinks, title: z2.title.slice(0, 70) })),
+    issues: [],
+    good: [],
+    notChecked: [
+      ...notChecked,
+      "Whether pages are really indexed: only Google Search Console and Bing Webmaster Tools show that. A site search is a hint, not proof.",
+      "Author and date flags are text matches on the raw HTML.",
+      "Pages that need JavaScript to show their text: re-run with --render to read them through Chrome."
+    ]
+  };
+  report.issues = rankIssues(report);
+  report.good = goodThings(report);
+  return report;
+}
+var LEVELS = { 1: "Reachable", 2: "One address", 3: "Indexed", 4: "Readable", 5: "Distinct", 6: "Useful", 7: "Convincing" };
+function rankIssues(r) {
+  const out = [];
+  const add = (level, problem, t, why, fix, examples = []) => {
+    const count = typeof t === "number" ? t : t.n;
+    if (!count) return;
+    out.push({ level, levelName: LEVELS[level], problem, count, examples: typeof t === "number" ? examples : t.examples, why, fix });
+  };
+  if (r.robotsStatus >= 500 || r.robotsStatus === 0) add(1, `robots.txt answers ${r.robotsStatus || "nothing"}`, 1, "Crawlers that cannot read robots.txt may stay away from the whole site.", "Serve a plain robots.txt with status 200.");
+  add(1, "robots.txt blocks search or AI crawlers", r.robotsBlocksAiCrawlers.length, "Blocked crawlers cannot cite you: " + r.robotsBlocksAiCrawlers.join(", ") + ".", "Allow Googlebot, Bingbot, OAI-SearchBot, PerplexityBot and Claude-SearchBot. Training crawlers (GPTBot, Google-Extended) are a separate choice.", r.robotsBlocksAiCrawlers);
+  add(1, "sitemap addresses that do not answer 200", r.wholeSitemap.notOk, "Dead or redirecting sitemap entries waste crawl budget and signal neglect.", "Regenerate the sitemap from live pages only; remove or redirect the dead ones.");
+  if (!r.sitemapFound) add(1, "no sitemap found", 1, "Search engines discover pages slower and may miss some.", "Publish /sitemap.xml with true lastmod dates and declare it in robots.txt.");
+  add(2, "sitemap uses a different host than the live site", r.hostMismatch.sitemap, "www and non-www mixed: engines split signals between two addresses.", "Pick one host, 301 the other, regenerate the sitemap on the chosen host.");
+  add(2, "canonical points to another host", r.hostMismatch.canonical, "The page tells engines its official copy lives elsewhere.", "Canonical must use the chosen host.");
+  add(2, "canonical points to the homepage", r.wholeSitemap.canonicalIsHome, "Engines will index the homepage instead of these pages.", "Each page's canonical must be its own address.");
+  add(2, "canonical points to another page", r.wholeSitemap.canonicalOtherPage, "These pages give their ranking to a different page.", "Check each: intended (duplicate) or a template bug.");
+  add(2, "pages that redirect", r.problems.redirects, "Internal links and sitemap entries should point at the final address.", "Update links and sitemap to the destination.");
+  add(3, "pages marked noindex", r.problems.noindex, "They will never appear in Google or in AI answers that search the web.", "Remove noindex unless intentional.");
+  add(4, "pages empty without JavaScript", r.problems.emptyWithoutJs, "Crawlers that do not run scripts see nothing to index or quote.", "Render text on the server or pre-render; re-check with --render to confirm.");
+  add(5, "duplicate titles", r.duplicates.title.reduce((n, d2) => n + d2.n, 0), "Engines cannot tell the pages apart.", "One title per page saying what only it answers.", r.duplicates.title.flatMap((d2) => d2.examples).slice(0, 6));
+  add(5, "duplicate descriptions", r.duplicates.description.reduce((n, d2) => n + d2.n, 0), "Same snippet everywhere, nothing to choose.", "Write a description that reads like the page's answer.", r.duplicates.description.flatMap((d2) => d2.examples).slice(0, 6));
+  add(5, "identical openings", r.duplicates.opening.reduce((n, d2) => n + d2.n, 0), "Boilerplate before the content looks like thin or scaled pages.", "Start each page with its own answer.", r.duplicates.opening.flatMap((d2) => d2.examples).slice(0, 6));
+  add(5, "no title", r.problems.noTitle, "Nothing to show in results.", "Add a title under about 60 characters.");
+  add(5, "no meta description", r.problems.noDescription, "Engines pick a random snippet.", "Add a 70\u2013165 character description.");
+  add(5, "not exactly one H1", r.problems.h1NotOne, "The page does not say what it is about.", "One H1 that states the question the page answers.");
+  add(5, "thin pages under 250 words", r.problems.thinUnder250Words, "Little to cite; many thin pages read as scaled content.", "Merge, expand with something original, or noindex.");
+  add(5, "no canonical tag", r.problems.noCanonical, "Parameters and mirrors can split the page.", "Add a self-referencing canonical.");
+  add(6, "no outgoing sources", r.problems.noOutgoingSources, "Pages that name no sources are trusted less by readers and engines.", "Link every number to where it came from.");
+  add(6, "fewer than three internal links", r.problems.fewInternalLinks, "Pages with few links in are found and crawled less.", "Link related pages to each other and to the page that sells.");
+  add(6, "images without alt text", r.problems.imagesWithoutAlt, "Pictures that say nothing to engines or screen readers.", "Alt text that says what the picture shows.");
+  if (r.sampled && r.answerReady.dated.n < r.sampled / 2) add(6, "most pages carry no visible date", r.sampled - r.answerReady.dated.n, "Answer engines prefer dated, current pages.", "Show a real published/updated date and keep it true.");
+  if (r.sampled && r.answerReady.withAuthor.n < r.sampled / 2) add(6, "most pages carry no author", r.sampled - r.answerReady.withAuthor.n, "No one to believe.", "Name an author with a reason to be believed; add an author page.");
+  add(6, "invalid JSON-LD", r.problems.invalidJsonLd, "Broken structured data is ignored.", "Validate the JSON.");
+  return out.sort((a, b) => a.level - b.level || b.count - a.count).slice(0, 12);
+}
+function goodThings(r) {
+  const g = [];
+  if (r.robotsStatus === 200 && !r.robotsBlocksAiCrawlers.length) g.push("robots.txt is served and allows search and AI crawlers");
+  if (r.sitemapFound && r.wholeSitemap.notOk.n === 0) g.push(`sitemap found with ${r.sitemapUrls} addresses, all answering 200`);
+  if (r.sampled && r.problems.noTitle.n === 0 && r.problems.noDescription.n === 0) g.push("every sampled page has its own title and description");
+  if (r.duplicates.title.length === 0 && r.sampled > 1) g.push("no duplicate titles in the sample");
+  if (r.answerReady.withTable.n) g.push(`${r.answerReady.withTable.n} sampled pages use real tables`);
+  if (Object.keys(r.schema).length) g.push("structured data present: " + Object.entries(r.schema).map(([k, v]) => `${k} (${v})`).join(", "));
+  if (r.distinctDates > 3) g.push(`sitemap dates vary (${r.distinctDates} distinct), so lastmod looks real`);
+  return g;
+}
+function renderAudit(r) {
+  const L = [];
+  L.push(`# Site audit: ${r.site} (${r.checked})`);
+  L.push("");
+  const top = r.issues[0];
+  L.push(top ? `**Verdict:** the biggest problem is at level ${top.level} (${top.levelName}): ${top.problem} on ${top.count} page(s). Fix levels 1\u20132 before anything below them.` : "**Verdict:** no structural problems found in the sample; work on usefulness and conversion.");
+  L.push("");
+  L.push(`Sitemap: ${r.sitemapFound ? `${r.sitemapUrls} addresses, ${r.wholeSitemap.checked} status-checked` : "none found"}. Sample read in depth: ${r.sampled}. robots.txt: ${r.robotsStatus}.`);
+  if (r.newest) L.push(`Sitemap dates: ${r.oldest} \u2192 ${r.newest} (${r.distinctDates} distinct).`);
+  L.push("");
+  if (r.issues.length) {
+    L.push("| # | Level | Problem | Pages | Why it matters | Exact fix | Examples |");
+    L.push("| --- | --- | --- | --- | --- | --- | --- |");
+    r.issues.forEach((i, n) => L.push(`| ${n + 1} | ${i.level} ${i.levelName} | ${i.problem} | ${i.count} | ${i.why} | ${i.fix} | ${i.examples.slice(0, 3).join(", ")} |`));
+    L.push("");
+  }
+  L.push("**Already good (do not break):** " + (r.good.length ? r.good.join("; ") : "nothing stood out") + ".");
+  L.push("");
+  L.push("**Read the homepage as a buyer** (who is it for, what do they get, why believe it, what to do next):");
+  L.push(`- Title: ${r.homepage.title || "(none)"}`);
+  L.push(`- Description: ${r.homepage.description || "(none)"}`);
+  L.push(`- H1: ${r.homepage.h1.join(" | ") || "(none)"}`);
+  L.push(`- First words: ${r.homepage.text.slice(0, 400).replace(/\n/g, " ")}`);
+  L.push("");
+  L.push("**Not checked:** " + r.notChecked.join(" "));
+  L.push("");
+  L.push("Sections: " + Object.entries(r.sections).map(([k, v]) => `${k} (${v})`).join(", "));
+  return L.join("\n");
+}
+
+// src/gtm/page-check.ts
+init_html();
+var AI_BOTS2 = ["OAI-SearchBot", "ChatGPT-User", "PerplexityBot", "Claude-SearchBot", "Googlebot", "Bingbot"];
+var VAGUE = /* @__PURE__ */ new Set(["overview", "details", "more", "introduction", "summary", "features", "benefits", "conclusion", "about", "learn more", "why us", "solutions"]);
+function checkHtml(html, url) {
+  const info = parsePage(html, url);
+  const fetched = [];
+  const lifted = [];
+  const chosenNotes = [];
+  if (/noindex/i.test(info.robotsMeta)) fetched.push("marked noindex");
+  const wordsUnderHeadings = info.headings.reduce((n, h) => n + (h.body ? h.body.split(/\s+/).length : 0), 0);
+  if (wordsUnderHeadings < 150) fetched.push(`only ${wordsUnderHeadings} words under headings in the raw HTML; the text may need scripts to appear`);
+  if (info.h1 !== 1) lifted.push(`does not have exactly one main heading (${info.h1})`);
+  for (const h of info.headings) {
+    if (!h.text) continue;
+    if (VAGUE.has(h.text.toLowerCase().replace(/[ .:?!]+$/, ""))) lifted.push(`vague heading: "${h.text}"`);
+    if (h.level === 2 && !h.body) lifted.push(`nothing under "${h.text}"`);
+    const first = h.body.split("\n").find((x) => x.split(/\s+/).length > 3) ?? "";
+    const sentence = first.split(/(?<=[.!?])\s/)[0] ?? "";
+    if (h.level === 2 && sentence.split(/\s+/).length > 30) lifted.push(`first sentence over 30 words under "${h.text}"`);
+    if (h.level === 2 && h.text.length > 90) lifted.push(`heading over 90 characters: "${h.text.slice(0, 60)}\u2026"`);
+  }
+  if (!info.tables) lifted.push("no table (fine unless the page compares things)");
+  if (!/\d/.test(info.text)) lifted.push("no numbers anywhere: nothing specific to lift");
+  if (!info.title) chosenNotes.push("no title");
+  else if (info.title.length > 65) chosenNotes.push(`title is ${info.title.length} characters and may be cut off`);
+  if (!info.description) chosenNotes.push("no meta description");
+  else if (info.description.length < 70 || info.description.length > 165) chosenNotes.push(`description is ${info.description.length} characters; aim for 70 to 165`);
+  const outbound = info.links.filter((l) => !l.internal).length;
+  if (!outbound) chosenNotes.push("no outside sources linked");
+  if (!info.dated) chosenNotes.push("no visible date");
+  if (!info.author) chosenNotes.push("no author");
+  return { info, fetched, lifted, chosenNotes };
+}
+async function pageCheck(url, fetcher = httpFetcher) {
+  const u = safeUrl(/^https?:/i.test(url) ? url : `https://${url}`);
+  if (!u) throw new Error(`Not a URL: ${url}`);
+  const r = await fetcher(u.href);
+  const local = ["localhost", "127.0.0.1"].includes(u.hostname);
+  const base = { url: u.href, status: r.status, local, fetched: [], chosen: { title: "", description: "", outboundSources: 0, dated: false, notes: [] }, lifted: [], words: 0, headings: 0, tables: 0, ok: false };
+  if (r.status !== 200) {
+    base.fetched.push(`the page answers ${r.status || "nothing"}${r.error ? ` (${r.error})` : ""}. Nothing else matters until it is live.`);
+    return base;
+  }
+  const { info, fetched, lifted, chosenNotes } = checkHtml(r.body, u.href);
+  const robotsRes = await fetcher(u.origin + "/robots.txt");
+  if (robotsRes.status === 200) {
+    const rp = new Robots(robotsRes.body);
+    const blocked = AI_BOTS2.filter((b) => !rp.canFetch(b, u.pathname + u.search));
+    if (blocked.length) fetched.unshift("robots.txt blocks " + blocked.join(", "));
+  } else if (robotsRes.status >= 500) fetched.unshift(`robots.txt answers ${robotsRes.status}, so crawlers may stay away`);
+  if (/noindex/i.test(r.xRobots)) fetched.push("noindex in the response headers");
+  if (info.canonical) {
+    const c = safeUrl(info.canonical, u.href);
+    if (c && c.pathname.replace(/\/$/, "") !== u.pathname.replace(/\/$/, "")) fetched.push(`canonical points to ${info.canonical}`);
+  }
+  if (r.redirected && r.url !== u.href) fetched.push(`redirects to ${r.url}; link and submit the final address`);
+  return {
+    ...base,
+    fetched,
+    chosen: { title: info.title, description: info.description, outboundSources: info.links.filter((l) => !l.internal).length, dated: info.dated, notes: chosenNotes },
+    lifted,
+    words: info.words,
+    headings: info.headings.length,
+    tables: info.tables,
+    ok: fetched.length === 0
+  };
+}
+function renderPageCheck(r) {
+  const L = [r.url];
+  if (r.local) L.push("  This is a local copy. Check the public address too.");
+  if (r.status !== 200) {
+    L.push(`  Fetched: NO. ${r.fetched[0]}`);
+    return L.join("\n");
+  }
+  L.push("  Fetched: " + (r.fetched.length ? "CHECK" : "yes"));
+  for (const x of r.fetched) L.push(`    - ${x}`);
+  L.push(`  Chosen: judge this yourself against the pages engines cite today. Title: ${JSON.stringify(r.chosen.title)}. Description: ${JSON.stringify(r.chosen.description)}. ${r.chosen.outboundSources} outside sources, ${r.chosen.dated ? "dated" : "no date"}.`);
+  for (const x of r.chosen.notes) L.push(`    - ${x}`);
+  L.push(`  Lifted: ${r.words} words, ${r.headings} headings, ${r.tables} table(s)`);
+  for (const x of r.lifted) L.push(`    - ${x}`);
+  return L.join("\n");
+}
+
+// src/gtm/csv.ts
+function parseCsv(text) {
+  const rows = [];
+  let row = [];
+  let cell = "";
+  let quoted = false;
+  const s = text.replace(/^\uFEFF/, "");
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (quoted) {
+      if (c === '"') {
+        if (s[i + 1] === '"') {
+          cell += '"';
+          i++;
+        } else quoted = false;
+      } else cell += c;
+    } else if (c === '"') quoted = true;
+    else if (c === ",") {
+      row.push(cell);
+      cell = "";
+    } else if (c === "\n" || c === "\r") {
+      if (c === "\r" && s[i + 1] === "\n") i++;
+      row.push(cell);
+      cell = "";
+      if (row.some((x) => x.trim() !== "")) rows.push(row);
+      row = [];
+    } else cell += c;
+  }
+  if (cell !== "" || row.length) {
+    row.push(cell);
+    if (row.some((x) => x.trim() !== "")) rows.push(row);
+  }
+  return rows;
+}
+function csvObjects(text) {
+  const rows = parseCsv(text);
+  if (!rows.length) return [];
+  const header = rows[0].map((h) => h.trim().toLowerCase());
+  return rows.slice(1).map((r) => Object.fromEntries(header.map((h, i) => [h, (r[i] ?? "").trim()])));
+}
+
+// src/gtm/questions.ts
+var num2 = (v, name, q) => {
+  if (v === void 0 || v === null || String(v).trim() === "") return null;
+  const n = Number(v);
+  if (!Number.isFinite(n) || n < 0 || n > 5) throw new Error(`${name} must be 0 to 5: ${q}`);
+  return n;
+};
+function rankQuestions(rows) {
+  const scored = rows.map((r) => {
+    const q = String(r.question ?? "").trim();
+    if (!q) throw new Error("A row has no question");
+    const fit = num2(r.fit, "fit", q);
+    const proof = num2(r.proof, "proof", q);
+    const win = num2(r.win, "win", q);
+    const demand = num2(r.demand, "demand", q);
+    if (fit === null || proof === null || win === null) throw new Error(`Missing fit, proof or win: ${q}`);
+    let pts = 2 * fit + proof + win;
+    let top = 20;
+    if (demand !== null) {
+      pts += demand;
+      top = 25;
+    }
+    const why = fit < 3 ? "fit under 3" : proof < 2 ? "nothing original yet" : "";
+    return { ...r, question: q, fit, proof, win, demand, score: Math.round(100 * pts / top), verdict: why ? "skip" : "write", why, rank: 0 };
+  });
+  scored.sort((a, b) => a.verdict === b.verdict ? b.score - a.score : a.verdict === "write" ? -1 : 1);
+  return scored.map((r, i) => ({ ...r, rank: i + 1 }));
+}
+function parseQuestionsCsv(text) {
+  return csvObjects(text).map((r) => ({ ...r, question: r.question ?? "", fit: Number(r.fit), proof: Number(r.proof), win: Number(r.win), demand: r.demand === "" || r.demand === void 0 ? null : Number(r.demand) }));
+}
+function renderRanking(rows) {
+  const L = ["| Rank | Score | Question | Demand | Verdict |", "| --- | --- | --- | --- | --- |"];
+  for (const r of rows) L.push(`| ${r.rank} | ${r.score} | ${r.question} | ${r.demand == null ? "unknown" : `${r.demand}/5`} | ${r.verdict === "write" ? "Write" : "Skip: " + r.why} |`);
+  const write = rows.filter((r) => r.verdict === "write");
+  L.push("");
+  L.push(write.length ? `Start with: ${write.slice(0, 3).map((r) => `"${r.question}"`).join(", ")}.` : "Nothing clears the bar yet: raise fit (ask the real buyer) or get something original (a count, a test, a price check).");
+  return L.join("\n");
+}
+
+// src/gtm/performance.ts
+function parseSearchConsoleCsv(text) {
+  const rows = parseCsv(text);
+  if (!rows.length) throw new Error("Empty CSV");
+  const h = rows[0].map((x) => x.trim().toLowerCase());
+  const ix = (k) => h.findIndex((x) => x.startsWith(k));
+  const ci = ix("clicks");
+  const ii = ix("impressions");
+  const pi = ix("position");
+  if (ci < 0 || ii < 0 || pi < 0) throw new Error("Need Clicks, Impressions and Position columns. In Search Console, turn on all four boxes before exporting.");
+  const n = (s) => Number((s ?? "").replace(/,/g, "").replace(/%$/, "") || 0);
+  const out = /* @__PURE__ */ new Map();
+  for (const r of rows.slice(1)) if (r[0]) out.set(r[0], { clicks: n(r[ci]), impressions: n(r[ii]), position: n(r[pi]) });
+  return out;
+}
+function searchPerformance(nowCsv, beforeCsv, min = 100) {
+  const now = parseSearchConsoleCsv(nowCsv);
+  const old = beforeCsv ? parseSearchConsoleCsv(beforeCsv) : /* @__PURE__ */ new Map();
+  const buckets = {
+    "Falling: refresh": [],
+    "Close: improve first": [],
+    "Seen but not clicked: fix the title or offer": [],
+    "Relevant but weak: add proof and links": [],
+    "Working: leave alone": [],
+    "Too early to judge": []
+  };
+  for (const [k, v] of now) {
+    const o = old.get(k) ?? { clicks: 0, impressions: 0, position: 0 };
+    const ctr = v.impressions ? v.clicks / v.impressions : 0;
+    let b;
+    if (o.impressions >= min && v.impressions < 0.7 * o.impressions && (o.clicks < 10 || v.clicks < 0.7 * o.clicks)) b = "Falling: refresh";
+    else if (v.impressions < min) b = "Too early to judge";
+    else if (v.position >= 4 && v.position <= 15) b = "Close: improve first";
+    else if (v.position > 15) b = "Relevant but weak: add proof and links";
+    else if (ctr < 0.02) b = "Seen but not clicked: fix the title or offer";
+    else b = "Working: leave alone";
+    buckets[b].push({ key: k, clicks: v.clicks, impressions: v.impressions, position: v.position, impressionsBefore: o.impressions, clicksBefore: o.clicks });
+  }
+  for (const [k, o] of old) if (!now.has(k) && o.impressions >= min) buckets["Falling: refresh"].push({ key: k, clicks: 0, impressions: 0, position: 0, impressionsBefore: o.impressions, clicksBefore: o.clicks });
+  for (const l of Object.values(buckets)) l.sort((a, b) => Math.max(b.impressions, b.impressionsBefore) - Math.max(a.impressions, a.impressionsBefore));
+  const sum = (m, f) => Array.from(m.values()).reduce((s, v) => s + v[f], 0);
+  return {
+    totals: { clicks: sum(now, "clicks"), impressions: sum(now, "impressions"), ...beforeCsv ? { clicksBefore: sum(old, "clicks"), impressionsBefore: sum(old, "impressions") } : {} },
+    buckets,
+    min
+  };
+}
+function renderPerformance(r) {
+  const L = [];
+  L.push(`**Total:** ${r.totals.clicks.toFixed(0)} clicks, ${r.totals.impressions.toFixed(0)} impressions` + (r.totals.clicksBefore !== void 0 ? `. Before: ${r.totals.clicksBefore.toFixed(0)} clicks, ${r.totals.impressionsBefore.toFixed(0)} impressions` : ""));
+  for (const [name, l] of Object.entries(r.buckets)) {
+    if (!l.length) continue;
+    L.push("", `### ${name} (${l.length})`);
+    if (name === "Too early to judge") {
+      L.push(`Fewer than ${r.min} impressions each.`);
+      continue;
+    }
+    L.push("| Page or query | Impressions | Clicks | Position | Impressions before |", "| --- | --- | --- | --- | --- |");
+    for (const x of l.slice(0, 15)) L.push(`| ${x.key} | ${x.impressions.toFixed(0)} | ${x.clicks.toFixed(0)} | ${x.position ? x.position.toFixed(1) : "gone"} | ${x.impressionsBefore ? x.impressionsBefore.toFixed(0) : "not listed"} |`);
+  }
+  L.push("", 'Judge by signups first, visits second, impressions last. Compare equal periods; under about 100 impressions say "too early"; wait eight weeks on a new site.');
+  return L.join("\n");
+}
+
+// src/gtm/ab.ts
+function abSize(base, target) {
+  if (!(base > 0 && base < 1 && target > 0 && target < 1) || base === target) throw new Error("Give two different rates between 0 and 1, such as 0.02 0.03");
+  return Math.ceil((1.96 + 0.8416) ** 2 * (base * (1 - base) + target * (1 - target)) / (base - target) ** 2);
+}
+function erf(x) {
+  const sign = x < 0 ? -1 : 1;
+  const a = Math.abs(x);
+  const t = 1 / (1 + 0.3275911 * a);
+  const y = 1 - ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-a * a);
+  return sign * y;
+}
+function abRead(nA, convA, nB, convB) {
+  if (Math.min(nA, nB) < 1 || convA < 0 || convA > nA || convB < 0 || convB > nB) throw new Error("Conversions must be between 0 and the number of people");
+  const pa = convA / nA;
+  const pb = convB / nB;
+  const diff = pb - pa;
+  const se = Math.sqrt(pa * (1 - pa) / nA + pb * (1 - pb) / nB);
+  const low = diff - 1.96 * se;
+  const high = diff + 1.96 * se;
+  const pct2 = (x) => `${(100 * x).toFixed(2)}%`;
+  const head = `A ${pct2(pa)} (${convA}/${nA})   B ${pct2(pb)} (${convB}/${nB})`;
+  if (Math.min(convA, convB, nA - convA, nB - convB) < 5) {
+    return { rateA: pa, rateB: pb, diff, low, high, p: NaN, verdict: "hint_only", ahead: null, text: head + "\nHINT ONLY: fewer than 5 results in one group. Collect more data." };
+  }
+  const p = (convA + convB) / (nA + nB);
+  const z2 = diff / Math.sqrt(p * (1 - p) * (1 / nA + 1 / nB));
+  const pv = 2 * (1 - 0.5 * (1 + erf(Math.abs(z2) / Math.SQRT2)));
+  const sign = (x) => `${x >= 0 ? "+" : ""}${(100 * x).toFixed(2)}%`;
+  let text = `${head}
+Difference (B minus A): ${sign(diff)}, likely between ${sign(low)} and ${sign(high)}. p = ${pv.toFixed(3)}`;
+  const proven = pv < 0.05;
+  const ahead = proven ? pb > pa ? "B" : "A" : null;
+  text += proven ? `
+${ahead} IS AHEAD, and chance alone is an unlikely reason. Counts as proven only if the sample size was planned before the test.` : "\nNOT PROVEN: this gap could be chance. Treat it as a hint.";
+  return { rateA: pa, rateB: pb, diff, low, high, p: pv, verdict: proven ? "proven" : "not_proven", ahead, text };
+}
+
+// src/gtm/article-check.ts
+var FRONT_MATTER_KEYS = ["title", "description", "slug", "author", "published", "updated", "question", "sources_checked"];
+var FILLER = ["game-changer", "game changer", "in today's", "delve", "unlock", "seamless", "leverage", "revolutioniz", "cutting-edge", "ever-evolving", "it's important to note", "in conclusion", "let that sink in", "here's the thing"];
+function checkArticle(markdown, site = "") {
+  const fix = [];
+  const look = [];
+  const m = markdown.replace(/^\uFEFF/, "").match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/);
+  const fm = {};
+  let body = markdown;
+  if (!m) fix.push("Add front matter between --- lines (title, description, slug, author, published, updated, question, sources_checked).");
+  else {
+    for (const line of m[1].split(/\r?\n/)) {
+      const i = line.indexOf(":");
+      if (i > 0) fm[line.slice(0, i).trim()] = line.slice(i + 1).trim().replace(/^["']|["']$/g, "");
+    }
+    body = m[2];
+    for (const k of FRONT_MATTER_KEYS) if (!fm[k]) fix.push(`Front matter is missing: ${k}`);
+    if ((fm.title ?? "").length > 65) look.push(`Title is ${fm.title.length} characters and may be cut off`);
+    const d2 = (fm.description ?? "").length;
+    if (d2 < 70 || d2 > 165) look.push(`Description is ${d2} characters. Aim for 70 to 165`);
+  }
+  if ((body.match(/^# /gm) || []).length > 1) fix.push("More than one main heading");
+  if ((body.match(/^## /gm) || []).length < 2) look.push("Fewer than two sections");
+  const paras = body.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+  const prose = paras.filter((p) => !/^[#|!>\-*<\d]/.test(p));
+  const wc = (s) => s.split(/\s+/).filter(Boolean).length;
+  if (prose.length && wc(prose[0]) > 75) fix.push(`The first paragraph is ${wc(prose[0])} words. Answer in 40 to 60`);
+  for (const p of prose) if (wc(p) > 110) look.push("Long paragraph: " + p.split(/\s+/).slice(0, 8).join(" ") + "...");
+  const tableRows = body.split(/\r?\n/).filter((l) => /^\|.+\|$/.test(l.trim()));
+  if (!tableRows.length) look.push("No table. Fine unless the reader is comparing things");
+  if (tableRows.some((r) => /\|\s*\|/.test(r) && !/^\|[\s:-]+\|$/.test(r.replace(/\|[\s:-]*(?=\|)/g, "|")))) fix.push('A table has an empty cell: write "Not published" instead');
+  const images = [...body.matchAll(/!\[(.*?)\]\((.*?)\)/g)];
+  if (!images.length) look.push("No picture. Add one only if it shows something words can't");
+  for (const [, alt, src] of images) if (alt.length < 15) fix.push(`Picture needs real alt text: ${src}`);
+  const links = [...body.matchAll(/(?<!!)\[(.+?)\]\((\S+?)\)/g)].map((x) => ({ text: x[1], url: x[2] }));
+  const inside = links.filter((l) => l.url.startsWith("/") || site && l.url.includes(site)).map((l) => l.url);
+  const out = links.filter((l) => /^https?:/.test(l.url) && !inside.includes(l.url)).map((l) => l.url);
+  if (new Set(out).size < 3) look.push(`Only ${new Set(out).size} outside sources`);
+  if (new Set(inside).size < 2) look.push(`Only ${new Set(inside).size} links to our own pages`);
+  for (const l of links) if (["here", "click here", "this", "link", "read more"].includes(l.text.toLowerCase())) fix.push(`Link words say nothing: [${l.text}](${l.url})`);
+  if (/[?&](ref|via|aff|sid1|partner)=|\/go\//.test(body) && !/commission|affiliate|paid partner|sponsored/i.test(body.slice(0, 1800))) fix.push("Referral link without a disclosure near the top");
+  for (const line of body.split(/\r?\n/)) {
+    if (/(\d+%|\$\s?\d|\b\d{2,}\s+(percent|times|companies|users|people))/.test(line) && !line.includes("](") && !/^[#!]/.test(line)) look.push("Number without a link on the same line: " + line.trim().slice(0, 80));
+  }
+  const em = (body.match(/—/g) || []).length;
+  if (em) fix.push(`${em} em dashes`);
+  const lower = body.toLowerCase();
+  for (const w of FILLER) if (lower.includes(w)) fix.push(`Filler wording: ${w}`);
+  if (/\bwe (tested|used|interviewed|surveyed|measured)\b/i.test(body)) look.push("Says we tested, used or asked. Confirm it really happened");
+  if (/TODO|TBD|\[(name|link|date|x)\]|lorem/i.test(body)) fix.push("Unfinished placeholder");
+  return { fix, look, words: wc(body), sources: new Set(out).size, ownLinks: new Set(inside).size, pictures: images.length, table: tableRows.length > 0, ready: fix.length === 0, frontMatter: fm };
+}
+function renderArticleCheck(r) {
+  const L = [...r.fix.map((x) => `FIX   ${x}`), ...r.look.map((x) => `LOOK  ${x}`)];
+  L.push("", `${r.words} words, ${r.sources} sources, ${r.ownLinks} own links, ${r.pictures} pictures, ${r.table ? "a" : "no"} table. ${r.ready ? "Ready for a human reviewer" : "Not ready"}.`);
+  return L.join("\n");
+}
+
+// src/gtm/log.ts
+var LOG_TABS = {
+  products: ["product", "constraint", "customers", "deal", "next_step"],
+  content: ["date", "piece", "channel", "tracking_code", "link", "views", "clicks", "signups", "note"],
+  tests: ["bet", "version_a", "version_b", "n_a", "conv_a", "n_b", "conv_b", "verdict", "lesson"],
+  questions: ["question", "buyer", "stage", "source", "demand", "fit", "proof", "win", "page", "format"],
+  articles: ["url", "question", "published", "updated", "impressions", "clicks", "position", "signups"],
+  visibility: ["date", "engine", "answers", "named", "cited", "note"],
+  links: ["target", "contact", "asked", "result", "link_type", "visitors"],
+  events: ["event", "date", "place", "cost", "score", "role", "result"],
+  lessons: ["kind", "text", "audience", "channel", "evidence"]
+};
+var LESSON_KINDS = ["hint", "rule", "retired"];
+function isLogTab(t) {
+  return t in LOG_TABS;
+}
+function addLog(db2, tab, data) {
+  if (!isLogTab(tab)) throw new Error(`Unknown tab "${tab}". Tabs: ${Object.keys(LOG_TABS).join(", ")}`);
+  if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("data must be an object");
+  if (tab === "lessons") {
+    const kind = String(data.kind ?? "hint").toLowerCase();
+    if (!LESSON_KINDS.includes(kind)) throw new Error(`lesson kind must be one of ${LESSON_KINDS.join(", ")}`);
+    if (!data.text) throw new Error("a lesson needs text");
+    data = { ...data, kind };
+  }
+  const r = db2.prepare(`INSERT INTO gtm_log (tab, data) VALUES (?, ?)`).run(tab, JSON.stringify(data));
+  return Number(r.lastInsertRowid);
+}
+function listLog(db2, tab, opts = {}) {
+  const cond = [];
+  const args = [];
+  if (tab) {
+    cond.push("tab = ?");
+    args.push(tab);
+  }
+  if (opts.since) {
+    cond.push("created_at >= ?");
+    args.push(opts.since);
+  }
+  const rows = db2.prepare(`SELECT id, tab, data, created_at FROM gtm_log ${cond.length ? "WHERE " + cond.join(" AND ") : ""} ORDER BY id DESC LIMIT ?`).all(...args, opts.limit ?? 200);
+  let out = rows.map((r) => ({ id: r.id, tab: r.tab, data: JSON.parse(r.data), created_at: r.created_at }));
+  if (opts.where) out = out.filter((r) => Object.entries(opts.where).every(([k, v]) => String(r.data[k] ?? "").toLowerCase() === String(v).toLowerCase()));
+  return out;
+}
+function lessons(db2, kind) {
+  return listLog(db2, "lessons", { limit: 500, where: kind ? { kind } : void 0 });
+}
+function renderLogRows(rows) {
+  if (!rows.length) return "(no rows)";
+  const cols = Array.from(new Set(rows.flatMap((r) => Object.keys(r.data))));
+  const L = [`| id | when | ${cols.join(" | ")} |`, `| --- | --- | ${cols.map(() => "---").join(" | ")} |`];
+  for (const r of rows) L.push(`| ${r.id} | ${r.created_at.slice(0, 10)} | ${cols.map((c) => String(r.data[c] ?? "").replace(/\|/g, "/").replace(/\n/g, " ")).join(" | ")} |`);
+  return L.join("\n");
+}
+var DESK_STATUSES = ["review", "approved", "changes", "dropped", "published"];
+function slugify(s) {
+  return s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "article";
+}
+function deskQueue(db2, article) {
+  const title = String(article.title ?? "");
+  if (!title) throw new Error("an article needs a title");
+  let id = String(article.id ?? slugify(title));
+  const exists = (x) => !!db2.prepare(`SELECT 1 FROM desk_articles WHERE id = ?`).get(x);
+  if (!article.id) for (let n = 2; exists(id); n++) id = `${slugify(title)}-${n}`;
+  else if (exists(id)) throw new Error(`article ${id} already exists; use deskUpdate`);
+  const data = { ...article, id, status: "review" };
+  db2.prepare(`INSERT INTO desk_articles (id, status, title, reader, note, url, data) VALUES (?, 'review', ?, ?, '', '', ?)`).run(id, title, String(article.reader ?? ""), JSON.stringify(data));
+  return id;
+}
+function deskGet(db2, id) {
+  const r = db2.prepare(`SELECT * FROM desk_articles WHERE id = ?`).get(id);
+  return r ? { ...r, data: JSON.parse(r.data) } : null;
+}
+function deskList(db2, status) {
+  const rows = status ? db2.prepare(`SELECT id, status, title, reader, note, url, updated_at FROM desk_articles WHERE status = ? ORDER BY updated_at DESC`).all(status) : db2.prepare(`SELECT id, status, title, reader, note, url, updated_at FROM desk_articles ORDER BY updated_at DESC`).all();
+  return rows;
+}
+function deskSetStatus(db2, id, status, opts = {}) {
+  if (!DESK_STATUSES.includes(status)) throw new Error(`status must be one of ${DESK_STATUSES.join(", ")}`);
+  const cur = deskGet(db2, id);
+  if (!cur) throw new Error(`no article ${id}`);
+  if (status === "approved" && !opts.owner) throw new Error("Only the owner approves: run `getfound desk approve <id>` yourself.");
+  if (status === "published" && cur.status !== "approved") throw new Error(`article ${id} is "${cur.status}", not approved. Nothing is published without the owner's approval.`);
+  const data = { ...cur.data, status, note: opts.note ?? cur.note, url: opts.url ?? cur.url };
+  db2.prepare(`UPDATE desk_articles SET status = ?, note = ?, url = ?, data = ?, updated_at = datetime('now') WHERE id = ?`).run(status, opts.note ?? cur.note, opts.url ?? cur.url, JSON.stringify(data), id);
+}
+function deskApprove(db2, id, note) {
+  deskSetStatus(db2, id, "approved", { note, owner: true });
+}
+function renderDesk(rows) {
+  if (!rows.length) return "The desk is empty.";
+  const L = ["| id | status | title | reader | note | updated |", "| --- | --- | --- | --- | --- | --- |"];
+  for (const r of rows) L.push(`| ${r.id} | ${r.status} | ${r.title} | ${r.reader} | ${(r.note || "").slice(0, 60)} | ${r.updated_at.slice(0, 16)} |`);
+  const waiting = rows.filter((r) => r.status === "review").length;
+  L.push("", waiting > 8 ? `${waiting} waiting for review: do not write more until the owner has read these.` : `${waiting} waiting for review.`);
+  return L.join("\n");
+}
+
+// src/gtm/links.ts
+var code = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "").slice(0, 24);
+function trackedLink(s) {
+  const d2 = s.date ?? /* @__PURE__ */ new Date();
+  const yyyy = d2.getFullYear();
+  const mm = String(d2.getMonth() + 1).padStart(2, "0");
+  const dd = String(d2.getDate()).padStart(2, "0");
+  const utmCampaign = `${code(s.product)}-${yyyy}-${mm}`;
+  const utmContent = `${code(s.angle)}-${code(s.format)}-${code(s.version)}-${mm}${dd}`;
+  const u = new URL(s.pageUrl);
+  u.searchParams.set("utm_source", code(s.source));
+  u.searchParams.set("utm_medium", code(s.medium ?? defaultMedium(s.source)));
+  u.searchParams.set("utm_campaign", utmCampaign);
+  u.searchParams.set("utm_content", utmContent);
+  const out = { pageLink: u.toString(), utmCampaign, utmContent };
+  if (s.affiliateUrl) {
+    const a = new URL(s.affiliateUrl);
+    a.searchParams.set(s.affiliateParam ?? "sid1", utmContent);
+    out.affiliateLink = a.toString();
+  }
+  return out;
+}
+function defaultMedium(source) {
+  const s = source.toLowerCase();
+  if (/linkedin|reddit|x|twitter|threads|instagram|tiktok|youtube|facebook/.test(s)) return "social";
+  if (/email|newsletter/.test(s)) return "email";
+  if (/event|webinar/.test(s)) return "event";
+  if (/chatgpt|perplexity|gemini|claude|copilot/.test(s)) return "ai";
+  return "referral";
+}
+
+// src/gtm/cli.ts
+var kv = (pairs) => Object.fromEntries((pairs ?? []).map((p) => {
+  const i = p.indexOf("=");
+  if (i < 1) throw new Error(`--set expects key=value, got "${p}"`);
+  const v = p.slice(i + 1);
+  return [p.slice(0, i), /^-?\d+(\.\d+)?$/.test(v) ? Number(v) : v];
+}));
+var parseData = (o) => ({ ...o.json ? JSON.parse(o.json) : {}, ...kv(o.set) });
+var db = () => {
+  if (!configExists()) throw new Error("No getfound.config.yaml here. Run `getfound init` first (the log and desk live in .getfound/getfound.db).");
+  return openDb();
+};
+function registerGtmCommands(program2) {
+  program2.command("audit <url>").description("Site audit for search and AI answers: robots, sitemap, status and canonical of every page, a sample read in depth, problems ranked reachable \u2192 one address \u2192 indexed \u2192 readable \u2192 distinct \u2192 useful.").option("--max <n>", "pages to read in depth", "60").option("--all <n>", "sitemap addresses to status-check", "1000").option("--render", "read the sample through Chrome so JavaScript-only pages show their text").option("--json", "print the full report as JSON").option("--out <file>", "also save the Markdown report (default .getfound/reports/audit-<host>-<date>.md when a config exists)").action(async (url, o) => {
+    let deep;
+    let close;
+    if (o.render) {
+      if (!configExists()) throw new Error("--render needs a getfound.config.yaml (for the Chrome settings). Run without --render or `getfound init` first.");
+      const { renderedFetcher: renderedFetcher2 } = await Promise.resolve().then(() => (init_render(), render_exports));
+      const r = await renderedFetcher2(loadConfig());
+      deep = r.fetch;
+      close = r.close;
+    }
+    try {
+      const report = await siteAudit(url, { max: Number(o.max), maxAll: Number(o.all), deepFetcher: deep, onProgress: (m) => process.stderr.write(pc2.dim(`  ${m}
+`)) });
+      const md = renderAudit(report);
+      console.log(o.json ? JSON.stringify(report, null, 2) : md);
+      let out = o.out;
+      if (!out && configExists()) {
+        const dir = path6.join(dataDir(), "reports");
+        fs5.mkdirSync(dir, { recursive: true });
+        out = path6.join(dir, `audit-${new URL(report.site).host}-${report.checked}.md`);
+      }
+      if (out) {
+        fs5.writeFileSync(out, md + "\n\n```json\n" + JSON.stringify(report, null, 2) + "\n```\n");
+        console.error(pc2.dim(`saved ${out}`));
+      }
+    } finally {
+      await close?.();
+    }
+  });
+  program2.command("page-check <urls...>").description("Three gates for a page you want AI to cite: can it be fetched (robots, status, noindex, canonical), would it be chosen (title, description, sources, date), can the answer be lifted (headings, first sentences, tables, specifics).").option("--json").action(async (urls, o) => {
+    const results = [];
+    for (const u of urls) results.push(await pageCheck(u));
+    if (o.json) console.log(JSON.stringify(results, null, 2));
+    else console.log(results.map(renderPageCheck).join("\n\n"));
+    if (!results.every((r) => r.ok)) process.exitCode = 1;
+  });
+  const questions = program2.command("questions").description("Question map: rank buyer questions by fit (\xD72), proof, win and demand.");
+  questions.command("rank <csv>").description("Rank a CSV with columns question, fit, proof, win, demand (0\u20135; demand may be blank = unknown). Fit < 3 or proof < 2 = skip.").option("--json").option("--log", "add the ranked rows to the growth log (questions tab)").action((file, o) => {
+    const ranked = rankQuestions(parseQuestionsCsv(fs5.readFileSync(file, "utf8")));
+    console.log(o.json ? JSON.stringify(ranked, null, 2) : renderRanking(ranked));
+    if (o.log) {
+      const d2 = db();
+      for (const r of ranked) addLog(d2, "questions", { question: r.question, buyer: r.buyer, stage: r.stage, source: r.source, demand: r.demand, fit: r.fit, proof: r.proof, win: r.win, page: r.page, format: r.format, score: r.score, verdict: r.verdict });
+      console.error(pc2.dim(`logged ${ranked.length} questions`));
+    }
+  });
+  program2.command("performance <pagesCsv>").description("Sort a Search Console export (Pages or Queries CSV) into: falling \u2192 refresh, close (position 4\u201315) \u2192 improve, seen-not-clicked \u2192 title, weak \u2192 proof and links, working, too early.").option("--before <csv>", "the same export for the previous period").option("--min <n>", "impressions below which a row is 'too early'", "100").option("--json").action((file, o) => {
+    const r = searchPerformance(fs5.readFileSync(file, "utf8"), o.before ? fs5.readFileSync(o.before, "utf8") : void 0, Number(o.min));
+    console.log(o.json ? JSON.stringify(r, null, 2) : renderPerformance(r));
+  });
+  const ab = program2.command("ab").description("Plan and read an A/B test honestly.");
+  ab.command("size <base> <target>").description("People needed per version to see base \u2192 target (rates as 0.02 0.03) at 95% confidence, 80% power.").action((b, t) => console.log(`${abSize(Number(b), Number(t)).toLocaleString()} people per version`));
+  ab.command("read <nA> <convA> <nB> <convB>").description("Verdict for visitors and conversions of A then B: proven / not proven / hint only.").option("--log <bet>", "record the result in the growth log (tests tab) with this bet text").action((na, ca, nb, cb, o) => {
+    const r = abRead(Number(na), Number(ca), Number(nb), Number(cb));
+    console.log(r.text);
+    if (o.log) {
+      addLog(db(), "tests", { bet: o.log, n_a: Number(na), conv_a: Number(ca), n_b: Number(nb), conv_b: Number(cb), verdict: r.verdict, ahead: r.ahead, p: Number.isNaN(r.p) ? null : Number(r.p.toFixed(4)) });
+      console.error(pc2.dim("logged to tests"));
+    }
+  });
+  const article = program2.command("article").description("Articles that answer one buyer question.");
+  article.command("check <file>").description("Mechanical checks on a Markdown article: front matter, 40\u201360 word answer first, tables without empty cells, alt text, sources, link words, disclosure, filler, em dashes, placeholders.").option("--site <domain>", "your domain, to tell own links from sources").option("--json").action((file, o) => {
+    const r = checkArticle(fs5.readFileSync(file, "utf8"), o.site ?? (configExists() ? loadConfig().brand.domains[0] : ""));
+    console.log(o.json ? JSON.stringify(r, null, 2) : renderArticleCheck(r));
+    if (!r.ready) process.exitCode = 1;
+  });
+  const log = program2.command("log").description(`Growth log in .getfound/getfound.db. Tabs: ${Object.keys(LOG_TABS).join(", ")}. Add rows, never overwrite; real counts only, blank for unknown.`);
+  log.command("add <tab>").description("Add a row. Give fields with --set key=value (repeatable) and/or --json '{...}'.").option("--set <kv...>", "key=value pairs").option("--json <obj>", "JSON object").action((tab, o) => {
+    if (!isLogTab(tab)) throw new Error(`Unknown tab "${tab}". Tabs: ${Object.keys(LOG_TABS).join(", ")}`);
+    const id = addLog(db(), tab, parseData(o));
+    console.log(pc2.green(`\u2714 ${tab} row ${id}`));
+  });
+  log.command("list [tab]").description("Show rows (newest first).").option("--since <date>", "YYYY-MM-DD").option("--limit <n>", "", "50").option("--where <kv...>", "key=value filters on the row data").option("--json").action((tab, o) => {
+    if (tab && !isLogTab(tab)) throw new Error(`Unknown tab "${tab}". Tabs: ${Object.keys(LOG_TABS).join(", ")}`);
+    const rows = listLog(db(), tab, { since: o.since, limit: Number(o.limit), where: o.where ? kv(o.where) : void 0 });
+    console.log(o.json ? JSON.stringify(rows, null, 2) : renderLogRows(rows));
+  });
+  log.command("tabs").description("Columns each tab expects.").action(() => {
+    for (const [t, cols] of Object.entries(LOG_TABS)) console.log(`${pc2.bold(t.padEnd(11))} ${cols.join(", ")}`);
+  });
+  program2.command("lessons").description("Reusable lessons from the growth log: rules are followed, hints are tried again, retired ones are kept for the record.").option("--kind <kind>", "hint | rule | retired").option("--json").action((o) => {
+    const rows = lessons(db(), o.kind);
+    console.log(o.json ? JSON.stringify(rows, null, 2) : renderLogRows(rows));
+  });
+  const desk = program2.command("desk").description("Editorial desk: articles waiting for you. Writers queue; only you approve.");
+  desk.command("list").option("--status <s>", "review | approved | changes | dropped | published").option("--json").action((o) => {
+    const rows = deskList(db(), o.status);
+    console.log(o.json ? JSON.stringify(rows, null, 2) : renderDesk(rows));
+  });
+  desk.command("show <id>").description("Print the article (JSON) or its body with --body.").option("--body", "print body_md only").action((id, o) => {
+    const a = deskGet(db(), id);
+    if (!a) throw new Error(`no article ${id}`);
+    console.log(o.body ? String(a.data.body_md ?? a.data.body ?? "") : JSON.stringify(a, null, 2));
+  });
+  desk.command("queue <file>").description("Queue an article JSON file (article-format) for review.").action((file) => {
+    const id = deskQueue(db(), JSON.parse(fs5.readFileSync(file, "utf8")));
+    console.log(pc2.green(`\u2714 queued ${id} (status review)`));
+  });
+  desk.command("approve <id>").description("Owner only: approve an article. Agents cannot do this through MCP.").option("--note <text>").action((id, o) => {
+    deskApprove(db(), id, o.note);
+    console.log(pc2.green(`\u2714 ${id} approved`));
+  });
+  desk.command("status <id> <status>").description("Set review | changes | dropped | published (published needs a prior approval; pass --url).").option("--note <text>", "for 'changes': what to fix").option("--url <url>", "live address when published").action((id, status, o) => {
+    deskSetStatus(db(), id, status, { note: o.note, url: o.url });
+    console.log(pc2.green(`\u2714 ${id} \u2192 ${status}`));
+  });
+  program2.command("link <pageUrl>").description("Tracked link for one published version: utm_campaign=<product>-<yyyy>-<mm>, utm_content=<angle>-<format>-<version>-<mmdd>, plus the partner link with the same code as sub-id.").requiredOption("--angle <code>", "three-letter angle code").requiredOption("--format <f>", "post | carousel | reel | video | blog | email | reddit | event").requiredOption("--variant <v>", "a | b | ... (the version of the piece)").requiredOption("--source <s>", "linkedin | email | youtube | reddit | event | ...").option("--product <name>", "defaults to the brand name in config").option("--medium <m>", "defaults by source: social | email | event | referral").option("--affiliate <url>", "partner/referral link (defaults to gtm.tracking.affiliateUrl)").option("--affiliate-param <p>", "sub-id parameter (defaults to gtm.tracking.affiliateParam)").option("--log <piece>", "record this version in the growth log (content tab) with a short name").option("--json").action((pageUrl, o) => {
+    const cfg = configExists() ? loadConfig() : void 0;
+    const product = o.product ?? cfg?.brand.name;
+    if (!product) throw new Error("--product is needed when there is no getfound.config.yaml");
+    const r = trackedLink({ pageUrl, product, angle: o.angle, format: o.format, version: o.variant, source: o.source, medium: o.medium, affiliateUrl: o.affiliate ?? (cfg?.gtm.tracking.affiliateUrl || void 0), affiliateParam: o.affiliateParam ?? cfg?.gtm.tracking.affiliateParam });
+    if (o.json) console.log(JSON.stringify(r, null, 2));
+    else {
+      console.log(pc2.bold("Page link:   ") + r.pageLink);
+      if (r.affiliateLink) console.log(pc2.bold("Partner link:") + " " + r.affiliateLink);
+      console.log(pc2.dim(`code ${r.utmContent} \xB7 campaign ${r.utmCampaign}`));
+    }
+    if (o.log) {
+      addLog(db(), "content", { date: (/* @__PURE__ */ new Date()).toISOString().slice(0, 10), piece: o.log, channel: o.source, tracking_code: r.utmContent, link: r.pageLink });
+      console.error(pc2.dim("logged to content"));
+    }
+  });
+}
+
 // src/cli.ts
 process.removeAllListeners("warning");
 process.on("warning", (w) => {
   if (w.name !== "ExperimentalWarning") console.warn(w);
 });
 var program = new Command();
-program.name("getfound").description("Open-source AEO engine: see how AI answer engines mention, rank and cite your brand \u2014 and what to do about it.").version("0.1.0");
+program.name("getfound").description("Open-source GTM engine for AI startups: measure how AI answer engines mention, rank and cite your brand (AEO), audit the site, rank buyer questions, check articles, track links and tests, run the editorial desk \u2014 and keep the growth log.").version("0.2.0");
 var fail = (msg) => {
-  console.error(pc2.red("\u2716 ") + msg);
+  console.error(pc3.red("\u2716 ") + msg);
   process.exit(1);
 };
 function periodFilter(o) {
@@ -1979,7 +3204,7 @@ program.command("init").description(`Create ${CONFIG_FILE}: brand, competitors, 
   if (o.fromUrl) {
     const llm = llmAvailable();
     if (!llm.ok) fail("Claude is needed to propose a config: install Claude Code (`npm i -g @anthropic-ai/claude-code`) or set ANTHROPIC_API_KEY. Or run `getfound init --brand X --category Y` for a minimal config.");
-    console.log(pc2.dim(`Reading ${o.fromUrl} and asking Claude (${llm.via}) to propose category, topics, competitors and personas\u2026`));
+    console.log(pc3.dim(`Reading ${o.fromUrl} and asking Claude (${llm.via}) to propose category, topics, competitors and personas\u2026`));
     cfg = await proposeConfig(o.fromUrl, "claude-sonnet-5-6", { brandName: o.brand, competitors: o.competitors?.split(",").map((s) => s.trim()) });
   } else if (o.brand && o.category) {
     cfg = minimalConfig(o.brand, o.fromUrl ? new URL(o.fromUrl).hostname : "", o.category);
@@ -1988,7 +3213,7 @@ program.command("init").description(`Create ${CONFIG_FILE}: brand, competitors, 
     const url = (await rl.question("Your website URL (blank for manual setup): ")).trim();
     if (url) {
       rl.close();
-      console.log(pc2.dim("Reading the site and asking Claude to propose a config\u2026"));
+      console.log(pc3.dim("Reading the site and asking Claude to propose a config\u2026"));
       cfg = await proposeConfig(/^https?:/.test(url) ? url : `https://${url}`, "claude-sonnet-5-6");
     } else {
       const brand = (await rl.question("Brand name: ")).trim();
@@ -1999,63 +3224,63 @@ program.command("init").description(`Create ${CONFIG_FILE}: brand, competitors, 
     }
   }
   const p = saveConfig(cfg);
-  const db = openDb();
-  db.prepare(`INSERT INTO config_versions (yaml, note) VALUES (?, 'init')`).run(YAML2.stringify(cfg));
-  console.log(pc2.green("\u2714 ") + `wrote ${p}`);
+  const db2 = openDb();
+  db2.prepare(`INSERT INTO config_versions (yaml, note) VALUES (?, 'init')`).run(YAML2.stringify(cfg));
+  console.log(pc3.green("\u2714 ") + `wrote ${p}`);
   console.log(`  category:    ${cfg.category}`);
   console.log(`  brand:       ${cfg.brand.name} (${cfg.brand.domains.join(", ")})`);
   console.log(`  competitors: ${cfg.competitors.map((c) => c.name).join(", ") || "(none \u2014 add some!)"}`);
   console.log(`  topics:      ${cfg.topics.map((t) => t.name).join(" \xB7 ")}`);
   console.log(`  personas:    ${cfg.personas.map((t) => t.name).join(" \xB7 ") || "(none)"}`);
-  console.log(pc2.dim("\nReview the YAML (competitor list is a decision \u2014 wrong brands distort your share). Then: getfound prompts generate"));
+  console.log(pc3.dim("\nReview the YAML (competitor list is a decision \u2014 wrong brands distort your share). Then: getfound prompts generate"));
 });
 var prompts = program.command("prompts").description("Build and manage the prompt library (six types, intent tags).");
 prompts.command("generate").description("Generate prompts per topic with Claude (\u22484 discovery, 1 competitor, 1 validation, 1 accuracy, 1 sentiment, 2 market perception per 10).").option("--per-topic <n>", "prompts per topic", "10").option("--topic <id>", "only this topic").option("--types <list>", "comma-separated subset of: " + PROMPT_TYPES.join(",")).option("--dry-run", "print, do not save").action(async (o) => {
   const cfg = loadConfig();
-  const db = openDb();
+  const db2 = openDb();
   const drafts = await generatePrompts(cfg, { perTopic: Number(o.perTopic), topicIds: o.topic ? [o.topic] : void 0, types: o.types?.split(",") });
   let errors = 0;
   const good = drafts.filter((d2) => {
     const issues = validatePrompt(d2, cfg);
     const errs = issues.filter((i) => i.level === "error");
-    const tag = errs.length ? pc2.red("\u2716") : issues.length ? pc2.yellow("!") : pc2.green("\u2714");
-    console.log(`${tag} ${pc2.dim(d2.topicId.padEnd(16))} ${pc2.cyan(d2.type.padEnd(17))} ${d2.text}`);
-    for (const i of issues) console.log(`     ${i.level === "error" ? pc2.red(i.message) : pc2.yellow(i.message)}`);
+    const tag = errs.length ? pc3.red("\u2716") : issues.length ? pc3.yellow("!") : pc3.green("\u2714");
+    console.log(`${tag} ${pc3.dim(d2.topicId.padEnd(16))} ${pc3.cyan(d2.type.padEnd(17))} ${d2.text}`);
+    for (const i of issues) console.log(`     ${i.level === "error" ? pc3.red(i.message) : pc3.yellow(i.message)}`);
     if (errs.length) errors++;
     return !errs.length;
   });
   if (o.dryRun) return;
-  const r = upsertPrompts(db, good);
-  console.log(pc2.green(`
-\u2714 saved ${r.added} new prompts (${r.existing} already existed${errors ? `, ${errors} rejected` : ""}). Total active: ${listPrompts(db).length}`));
-  console.log(pc2.dim("Next: getfound login   (one-time sign-in to the engines)  \u2192  getfound run"));
+  const r = upsertPrompts(db2, good);
+  console.log(pc3.green(`
+\u2714 saved ${r.added} new prompts (${r.existing} already existed${errors ? `, ${errors} rejected` : ""}). Total active: ${listPrompts(db2).length}`));
+  console.log(pc3.dim("Next: getfound login   (one-time sign-in to the engines)  \u2192  getfound run"));
 });
 prompts.command("list").option("--topic <id>").option("--type <type>").option("--tag <tag>").option("--json", "JSON output").action((o) => {
   const rows = listPrompts(openDb(), { topicId: o.topic, type: o.type, tag: o.tag });
   if (o.json) return console.log(JSON.stringify(rows, null, 2));
-  for (const r of rows) console.log(`${pc2.dim(r.id)}  ${r.topic_id.padEnd(16)} ${pc2.cyan(r.type.padEnd(17))} ${r.intent.padEnd(13)} ${r.text}`);
-  console.log(pc2.dim(`${rows.length} prompts`));
+  for (const r of rows) console.log(`${pc3.dim(r.id)}  ${r.topic_id.padEnd(16)} ${pc3.cyan(r.type.padEnd(17))} ${r.intent.padEnd(13)} ${r.text}`);
+  console.log(pc3.dim(`${rows.length} prompts`));
 });
 prompts.command("add <text>").requiredOption("--topic <id>").requiredOption("--type <type>", PROMPT_TYPES.join("|")).option("--tags <list>", "comma-separated extra tags").action((text, o) => {
   const cfg = loadConfig();
   const type = o.type;
   const d2 = { text, topicId: o.topic, type, intent: defaultIntent(type), tags: [`intent:${defaultIntent(type)}`, `type:${type}`, ...o.tags?.split(",") ?? []] };
   const issues = validatePrompt(d2, cfg);
-  for (const i of issues) console.log(i.level === "error" ? pc2.red("\u2716 " + i.message) : pc2.yellow("! " + i.message));
+  for (const i of issues) console.log(i.level === "error" ? pc3.red("\u2716 " + i.message) : pc3.yellow("! " + i.message));
   if (issues.some((i) => i.level === "error")) fail("prompt rejected");
   upsertPrompts(openDb(), [d2]);
-  console.log(pc2.green("\u2714 added"));
+  console.log(pc3.green("\u2714 added"));
 });
 prompts.command("import <csv>").description("Import CSV with columns topic,prompt,type,tags (tags separated by ;)").action((file) => {
   const cfg = loadConfig();
-  const drafts = parsePromptsCsv(fs5.readFileSync(file, "utf8"));
+  const drafts = parsePromptsCsv(fs6.readFileSync(file, "utf8"));
   const good = drafts.filter((d2) => {
     const errs = validatePrompt(d2, cfg).filter((i) => i.level === "error");
-    if (errs.length) console.log(pc2.red(`\u2716 ${d2.text} \u2014 ${errs.map((e) => e.message).join("; ")}`));
+    if (errs.length) console.log(pc3.red(`\u2716 ${d2.text} \u2014 ${errs.map((e) => e.message).join("; ")}`));
     return !errs.length;
   });
   const r = upsertPrompts(openDb(), good);
-  console.log(pc2.green(`\u2714 imported ${r.added} new (${r.existing} existing, ${drafts.length - good.length} rejected)`));
+  console.log(pc3.green(`\u2714 imported ${r.added} new (${r.existing} existing, ${drafts.length - good.length} rejected)`));
 });
 prompts.command("validate").description("Re-validate every prompt against the current config").action(() => {
   const cfg = loadConfig();
@@ -2064,10 +3289,10 @@ prompts.command("validate").description("Re-validate every prompt against the cu
     const issues = validatePrompt({ text: r.text, type: r.type, intent: r.intent, topicId: r.topic_id }, cfg);
     if (!issues.length) continue;
     if (issues.some((i) => i.level === "error")) bad++;
-    console.log(`${pc2.dim(r.id)} ${r.text}`);
-    for (const i of issues) console.log(`   ${i.level === "error" ? pc2.red(i.message) : pc2.yellow(i.message)}`);
+    console.log(`${pc3.dim(r.id)} ${r.text}`);
+    for (const i of issues) console.log(`   ${i.level === "error" ? pc3.red(i.message) : pc3.yellow(i.message)}`);
   }
-  console.log(bad ? pc2.red(`${bad} prompts with errors`) : pc2.green("\u2714 no errors"));
+  console.log(bad ? pc3.red(`${bad} prompts with errors`) : pc3.green("\u2714 no errors"));
 });
 prompts.command("pause <id>").action((id) => (setPromptActive(openDb(), id, false), console.log("paused")));
 prompts.command("resume <id>").action((id) => (setPromptActive(openDb(), id, true), console.log("resumed")));
@@ -2098,13 +3323,13 @@ program.command("login").description("Open the dedicated GetFound Chrome profile
         } catch (err) {
           state = `unreachable (${err.message.split("\n")[0]})`;
         }
-        console.log(`${state.startsWith("signed") ? pc2.green("\u2714") : pc2.yellow("!")} ${e.padEnd(11)} ${state}`);
+        console.log(`${state.startsWith("signed") ? pc3.green("\u2714") : pc3.yellow("!")} ${e.padEnd(11)} ${state}`);
         await page.close();
       }
     } finally {
       await chrome2.close();
     }
-    console.log(pc2.dim("Engines marked NOT signed in: run `getfound login` and sign in, then re-check."));
+    console.log(pc3.dim("Engines marked NOT signed in: run `getfound login` and sign in, then re-check."));
     return;
   }
   const chrome = await openChrome(cfg, { headless: false });
@@ -2113,14 +3338,14 @@ program.command("login").description("Open the dedicated GetFound Chrome profile
     await page.goto(ENGINES[e].url.replace(/\?.*$/, ""), { waitUntil: "domcontentloaded" }).catch(() => {
     });
   }
-  console.log(pc2.green("\u2714 Chrome is open with one tab per engine."));
+  console.log(pc3.green("\u2714 Chrome is open with one tab per engine."));
   console.log("  Sign in to each (ChatGPT, Perplexity, Gemini, Claude; Google for AI Mode). Close the window when done \u2014 sessions persist in the GetFound profile.");
-  console.log(pc2.dim("  Profile: " + (cfg.browser.profileDir ?? "~/.getfound/chrome-profile")));
+  console.log(pc3.dim("  Profile: " + (cfg.browser.profileDir ?? "~/.getfound/chrome-profile")));
   await chrome.browser.close().catch(() => {
   });
 });
 program.command("doctor").description("Check Chrome, Claude access, API keys, config and database.").action(() => {
-  const ok = (s) => console.log(pc2.green("\u2714 ") + s), warn = (s) => console.log(pc2.yellow("! ") + s);
+  const ok = (s) => console.log(pc3.green("\u2714 ") + s), warn = (s) => console.log(pc3.yellow("! ") + s);
   try {
     ok(`Chrome: ${findChrome()}`);
   } catch (e) {
@@ -2128,14 +3353,14 @@ program.command("doctor").description("Check Chrome, Claude access, API keys, co
   }
   const llm = llmAvailable();
   llm.ok ? ok(`Claude available via ${llm.via === "api" ? "ANTHROPIC_API_KEY" : "claude CLI"}`) : warn("Claude not available \u2014 set ANTHROPIC_API_KEY or install Claude Code (needed for prompt generation, brand discovery, sentiment, recommendations)");
-  for (const e of ENGINE_IDS) console.log(`  ${apiAvailable(e) ? pc2.green("api ") : pc2.dim("ui  ")} ${e}`);
+  for (const e of ENGINE_IDS) console.log(`  ${apiAvailable(e) ? pc3.green("api ") : pc3.dim("ui  ")} ${e}`);
   if (configExists()) {
     try {
       const cfg = loadConfig();
       ok(`config: ${cfg.brand.name} \xB7 ${cfg.topics.length} topics \xB7 ${cfg.competitors.length} competitors \xB7 engines ${cfg.engines.join(",")}`);
-      const db = openDb();
-      const n = db.prepare(`SELECT COUNT(*) n FROM executions`).get().n;
-      ok(`db: ${listPrompts(db).length} active prompts \xB7 ${n} executions \xB7 ${path6.join(dataDir(), "getfound.db")}`);
+      const db2 = openDb();
+      const n = db2.prepare(`SELECT COUNT(*) n FROM executions`).get().n;
+      ok(`db: ${listPrompts(db2).length} active prompts \xB7 ${n} executions \xB7 ${path7.join(dataDir(), "getfound.db")}`);
     } catch (e) {
       warn(e.message);
     }
@@ -2143,50 +3368,50 @@ program.command("doctor").description("Check Chrome, Claude access, API keys, co
 });
 program.command("run").description("Execute today's cycle: every active prompt \xD7 engine \xD7 region \xD7 persona. Idempotent per ET day; resumable.").option("--engines <list>", "comma-separated subset of " + ENGINE_IDS.join(",")).option("--driver <d>", "cdp (your Chrome, default) | api (keys required)", "cdp").option("--tag <tag>", "only prompts with this tag").option("--topic <id>", "only this topic").option("--limit <n>", "only the first n prompts (smoke test)").option("--force", "re-run even if today's execution exists").option("--no-llm", "skip Claude analysis (string matching only)").option("--plan", "show the execution matrix and exit").action(async (o) => {
   const cfg = loadConfig();
-  const db = openDb();
+  const db2 = openDb();
   const engines = o.engines ? o.engines.split(",") : void 0;
   if (engines) {
     for (const e of engines) if (!ENGINE_IDS.includes(e)) fail(`unknown engine ${e}`);
   }
   const opts = { engines, driver: o.driver, tag: o.tag, topicId: o.topic, limit: o.limit ? Number(o.limit) : void 0, force: !!o.force, llm: o.llm !== false };
   if (o.plan) {
-    const { jobs, skipped } = planJobs(db, cfg, opts);
+    const { jobs, skipped } = planJobs(db2, cfg, opts);
     console.log(`${jobs.length} executions to run today (${skipped} already done). By engine: ${JSON.stringify(Object.fromEntries(Object.entries(jobs.reduce((a, j) => (a[j.engine] = (a[j.engine] ?? 0) + 1, a), {}))))}`);
     return;
   }
   let done = 0, total = 0;
   const t0 = Date.now();
-  await runAll(db, cfg, {
+  await runAll(db2, cfg, {
     ...opts,
     onEvent: (e) => {
       if (e.type === "plan") {
         total = e.total;
-        console.log(pc2.bold(`Running ${e.total} executions`) + pc2.dim(` (${e.skipped} already done today) \u2014 ${Object.entries(e.byEngine).map(([k, v]) => `${k}:${v}`).join(" ")}`));
-        if (e.total && o.driver !== "api") console.log(pc2.dim("Using your Chrome (GetFound profile). Leave the window alone while it runs; ~20\u201340s per execution."));
+        console.log(pc3.bold(`Running ${e.total} executions`) + pc3.dim(` (${e.skipped} already done today) \u2014 ${Object.entries(e.byEngine).map(([k, v]) => `${k}:${v}`).join(" ")}`));
+        if (e.total && o.driver !== "api") console.log(pc3.dim("Using your Chrome (GetFound profile). Leave the window alone while it runs; ~20\u201340s per execution."));
       } else if (e.type === "done") {
         done++;
         const r = e.result;
-        const mark = r.status === "ok" ? pc2.green("\u2714") : r.status === "empty" ? pc2.yellow("\u2205") : pc2.red("\u2716");
-        console.log(`${mark} ${String(done).padStart(3)}/${total} ${e.job.engine.padEnd(10)} ${pc2.dim(e.job.promptId)} ${e.job.promptText.slice(0, 60).padEnd(60)} ${pc2.dim(`${(e.ms / 1e3).toFixed(0)}s \xB7 ${r.citations.length} cites`)}${r.error ? pc2.red(" " + r.error) : ""}`);
+        const mark = r.status === "ok" ? pc3.green("\u2714") : r.status === "empty" ? pc3.yellow("\u2205") : pc3.red("\u2716");
+        console.log(`${mark} ${String(done).padStart(3)}/${total} ${e.job.engine.padEnd(10)} ${pc3.dim(e.job.promptId)} ${e.job.promptText.slice(0, 60).padEnd(60)} ${pc3.dim(`${(e.ms / 1e3).toFixed(0)}s \xB7 ${r.citations.length} cites`)}${r.error ? pc3.red(" " + r.error) : ""}`);
       } else if (e.type === "engine-blocked") {
-        console.log(pc2.red(`\u2716 ${e.engine}: stopping this engine \u2014 ${e.reason}`));
+        console.log(pc3.red(`\u2716 ${e.engine}: stopping this engine \u2014 ${e.reason}`));
       } else if (e.type === "finish") {
-        console.log(pc2.bold(`
-Done: ${e.ok} ok, ${e.failed} failed in ${((Date.now() - t0) / 6e4).toFixed(1)} min.`) + pc2.dim("  \u2192 getfound dashboard"));
+        console.log(pc3.bold(`
+Done: ${e.ok} ok, ${e.failed} failed in ${((Date.now() - t0) / 6e4).toFixed(1)} min.`) + pc3.dim("  \u2192 getfound dashboard"));
       }
     }
   });
 });
 program.command("ingest").description("Store an answer captured by other means (e.g. Claude in Chrome). Reads answer text from --file or stdin.").requiredOption("--prompt <id>").requiredOption("--engine <engine>").option("--file <path>", "text file with the answer").option("--citations <list>", "comma-separated URLs").option("--fanouts <list>", "comma-separated search queries shown by the engine").option("--persona <id>", "", "").option("--region <r>").option("--date <YYYY-MM-DD>").option("--no-llm").action(async (o) => {
   const cfg = loadConfig();
-  const text = o.file ? fs5.readFileSync(o.file, "utf8") : fs5.readFileSync(0, "utf8");
+  const text = o.file ? fs6.readFileSync(o.file, "utf8") : fs6.readFileSync(0, "utf8");
   const id = await ingestAnswer(openDb(), cfg, { promptId: o.prompt, engine: o.engine, answerText: text, citations: o.citations?.split(",").map((s) => s.trim()).filter(Boolean), fanouts: o.fanouts?.split(",").map((s) => s.trim()).filter(Boolean), personaId: o.persona, region: o.region, date: o.date, driver: "claude-in-chrome", llm: o.llm !== false });
-  console.log(pc2.green(`\u2714 stored execution ${id}`));
+  console.log(pc3.green(`\u2714 stored execution ${id}`));
 });
 program.command("reanalyze").description("Recompute mentions/citations/claims for stored answers (after changing brands, aliases, competitors or citation rules).").option("--since <d>", "e.g. 30d").option("--no-llm").action(async (o) => {
   const cfg = loadConfig();
   const n = await reanalyzeAll(openDb(), cfg, { since: o.since ? sinceToDate(o.since) : void 0, llm: o.llm !== false, onProgress: (i, n2) => process.stdout.write(`\r${i}/${n2}`) });
-  console.log(pc2.green(`
+  console.log(pc3.green(`
 \u2714 reanalyzed ${n} executions`));
 });
 var filterOpts = (c) => c.option("--since <d>", "7d | 4w | YYYY-MM-DD (default 30d)").option("--to <YYYY-MM-DD>").option("--topic <id>").option("--tag <tag>").option("--engine <engine>").option("--persona <id>", "'' for baseline only").option("--region <r>").option("--type <promptType>").option("--intent <commercial|informational>");
@@ -2195,31 +3420,31 @@ filterOpts(program.command("dashboard").description("Terminal dashboard: visibil
   const s = buildSummary(openDb(), cfg, periodFilter(o));
   if (o.json) return console.log(JSON.stringify(s, null, 2));
   if (o.md) {
-    const file = typeof o.md === "string" ? o.md : path6.join(dataDir(), "reports", `${todayET()}.md`);
-    fs5.mkdirSync(path6.dirname(file), { recursive: true });
-    fs5.writeFileSync(file, renderMarkdown(s));
-    console.log(pc2.green("\u2714 ") + file);
+    const file = typeof o.md === "string" ? o.md : path7.join(dataDir(), "reports", `${todayET()}.md`);
+    fs6.mkdirSync(path7.dirname(file), { recursive: true });
+    fs6.writeFileSync(file, renderMarkdown(s));
+    console.log(pc3.green("\u2714 ") + file);
     return;
   }
   console.log(renderDashboard(s));
 });
 filterOpts(program.command("competitors").description("Head-to-head by topic: who AI names where you are absent.")).option("--json").action((o) => {
   const cfg = loadConfig();
-  const db = openDb();
+  const db2 = openDb();
   const f = periodFilter(o);
-  const s = buildSummary(db, cfg, f);
+  const s = buildSummary(db2, cfg, f);
   if (o.json) return console.log(JSON.stringify({ overall: s.competitors, topics: s.topics }, null, 2));
-  console.log(pc2.bold("Overall"));
-  s.competitors.forEach((c, i) => console.log(`  #${i + 1} ${(c.brand === cfg.brand.name ? pc2.cyan(c.brand) : c.brand).padEnd(30)} vis ${pct(c.visibility).padStart(5)}  sov ${pct(c.shareOfVoice).padStart(5)}  pos ${c.avgPosition?.toFixed(1) ?? "\u2014"}`));
+  console.log(pc3.bold("Overall"));
+  s.competitors.forEach((c, i) => console.log(`  #${i + 1} ${(c.brand === cfg.brand.name ? pc3.cyan(c.brand) : c.brand).padEnd(30)} vis ${pct(c.visibility).padStart(5)}  sov ${pct(c.shareOfVoice).padStart(5)}  pos ${c.avgPosition?.toFixed(1) ?? "\u2014"}`));
   for (const t of cfg.topics) {
-    const runs = loadRuns(db, { ...f, topicId: t.id });
+    const runs = loadRuns(db2, { ...f, topicId: t.id });
     if (!runs.length) continue;
-    const sub = buildSummary(db, cfg, { ...f, topicId: t.id });
-    console.log(pc2.bold(`
-${t.name}`) + pc2.dim(`  (${runs.length} runs)`));
-    sub.competitors.slice(0, 6).forEach((c, i) => console.log(`  #${i + 1} ${(c.brand === cfg.brand.name ? pc2.cyan(c.brand) : c.brand).padEnd(30)} ${pct(c.visibility).padStart(5)}`));
+    const sub = buildSummary(db2, cfg, { ...f, topicId: t.id });
+    console.log(pc3.bold(`
+${t.name}`) + pc3.dim(`  (${runs.length} runs)`));
+    sub.competitors.slice(0, 6).forEach((c, i) => console.log(`  #${i + 1} ${(c.brand === cfg.brand.name ? pc3.cyan(c.brand) : c.brand).padEnd(30)} ${pct(c.visibility).padStart(5)}`));
     const lost = runs.filter((r) => r.brands.length && !r.brands.some((b) => b.toLowerCase() === cfg.brand.name.toLowerCase()));
-    if (lost.length) console.log(pc2.dim(`  absent in ${lost.length}/${runs.length} answers that named a brand; they named: ${[...new Set(lost.flatMap((r) => r.brands))].slice(0, 6).join(", ")}`));
+    if (lost.length) console.log(pc3.dim(`  absent in ${lost.length}/${runs.length} answers that named a brand; they named: ${[...new Set(lost.flatMap((r) => r.brands))].slice(0, 6).join(", ")}`));
   }
 });
 filterOpts(program.command("citations").description("Where AI's citations come from: categories, domains, your share, competitor pages to study.")).option("--category <c>", "only this category (owned|competition|social|earned_media|earned_institutions|pr_wire|other|custom)").option("--json").action((o) => {
@@ -2234,14 +3459,14 @@ filterOpts(program.command("citations").description("Where AI's citations come f
     e.engines.add(c.engine);
     byUrl.set(c.url, e);
   }
-  console.log(pc2.bold(`${cits.length} citations across ${runs.length} runs`));
+  console.log(pc3.bold(`${cits.length} citations across ${runs.length} runs`));
   for (const [url, v] of [...byUrl.entries()].sort((a, b) => b[1].n - a[1].n).slice(0, 40)) console.log(`${String(v.n).padStart(4)}  ${v.category.padEnd(19)} ${[...v.engines].join(",").padEnd(22)} ${url}`);
 });
 filterOpts(program.command("prompts-report").description("Per-prompt visibility (lowest first) \u2014 where you lose.")).option("--json").action((o) => {
   const cfg = loadConfig();
   const rows = promptBreakdown(openDb(), cfg, periodFilter(o));
   if (o.json) return console.log(JSON.stringify(rows, null, 2));
-  for (const r of rows) console.log(`${pct(r.visibility).padStart(5)}  ${pc2.dim(r.promptId)} ${pc2.cyan(r.type.padEnd(17))} ${r.text.slice(0, 70).padEnd(70)} ${pc2.dim(r.brandsSeen.join(", "))}`);
+  for (const r of rows) console.log(`${pct(r.visibility).padStart(5)}  ${pc3.dim(r.promptId)} ${pc3.cyan(r.type.padEnd(17))} ${r.text.slice(0, 70).padEnd(70)} ${pc3.dim(r.brandsSeen.join(", "))}`);
 });
 program.command("diagnose").description("Six-question visibility-drop diagnosis (platforms \u2192 topics \u2192 prompts \u2192 citations \u2192 scope \u2192 action).").option("--window <days>", "compare last N days with the N before", "7").option("--json").action((o) => {
   const cfg = loadConfig();
@@ -2250,20 +3475,20 @@ program.command("diagnose").description("Six-question visibility-drop diagnosis 
 });
 program.command("recommend").description("Weekly action brief (Claude): top opportunities, one of four actions each, owner, pages to study, measurable check.").option("--since <d>", "data window (default 14d)").option("--no-write", "print only").action(async (o) => {
   const cfg = loadConfig();
-  console.log(pc2.dim("Asking Claude for this week's brief\u2026"));
+  console.log(pc3.dim("Asking Claude for this week's brief\u2026"));
   const r = await recommend(openDb(), cfg, { since: o.since ? sinceToDate(o.since) : void 0, write: o.write !== false });
   console.log(r.markdown);
-  if (r.path) console.log(pc2.green("\u2714 ") + r.path);
+  if (r.path) console.log(pc3.green("\u2714 ") + r.path);
 });
 filterOpts(program.command("export").description("Export raw executions (with mentions and citations) or the summary.")).option("--format <f>", "json | csv | md", "json").option("--out <file>").action((o) => {
   const cfg = loadConfig();
-  const db = openDb();
+  const db2 = openDb();
   const f = periodFilter(o);
   let body;
-  if (o.format === "md") body = renderMarkdown(buildSummary(db, cfg, f));
+  if (o.format === "md") body = renderMarkdown(buildSummary(db2, cfg, f));
   else {
-    const runs = loadRuns(db, f);
-    const answers = new Map(db.prepare(`SELECT id, answer_text, fanouts, screenshot_path, driver FROM executions`).all().map((r) => [r.id, r]));
+    const runs = loadRuns(db2, f);
+    const answers = new Map(db2.prepare(`SELECT id, answer_text, fanouts, screenshot_path, driver FROM executions`).all().map((r) => [r.id, r]));
     const rows = runs.map((r) => ({ ...r, answer: answers.get(r.executionId)?.answer_text ?? "", fanouts: JSON.parse(answers.get(r.executionId)?.fanouts ?? "[]"), screenshot: answers.get(r.executionId)?.screenshot_path ?? null, driver: answers.get(r.executionId)?.driver }));
     if (o.format === "csv") {
       const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
@@ -2271,25 +3496,26 @@ filterOpts(program.command("export").description("Export raw executions (with me
     } else body = JSON.stringify(rows, null, 2);
   }
   if (o.out) {
-    fs5.writeFileSync(o.out, body);
-    console.log(pc2.green("\u2714 ") + o.out);
+    fs6.writeFileSync(o.out, body);
+    console.log(pc3.green("\u2714 ") + o.out);
   } else console.log(body);
 });
 program.command("snapshot").description("Freeze the current config as a version (Profound: topic/tag/brand changes re-map history; snapshots keep a record).").option("--note <text>").action((o) => {
   const cfg = loadConfig();
   openDb().prepare(`INSERT INTO config_versions (yaml, note) VALUES (?, ?)`).run(YAML2.stringify(cfg), o.note ?? null);
-  console.log(pc2.green("\u2714 snapshot saved"));
+  console.log(pc3.green("\u2714 snapshot saved"));
 });
 program.command("schedule").description("Print the command to run `getfound run` daily (Windows Task Scheduler / cron / launchd).").option("--hour <h>", "local hour", "6").action((o) => {
   const cwd = process.cwd();
   const h = Number(o.hour);
-  console.log(pc2.bold("Daily run \u2014 pick your platform:\n"));
-  console.log(pc2.cyan("Windows (Task Scheduler):"));
+  console.log(pc3.bold("Daily run \u2014 pick your platform:\n"));
+  console.log(pc3.cyan("Windows (Task Scheduler):"));
   console.log(`  schtasks /Create /SC DAILY /ST ${String(h).padStart(2, "0")}:00 /TN "GetFound AEO run" /TR "cmd /c cd /d \\"${cwd}\\" && npx getfound run"`);
-  console.log(pc2.cyan("\nmacOS / Linux (cron):"));
+  console.log(pc3.cyan("\nmacOS / Linux (cron):"));
   console.log(`  (crontab -l 2>/dev/null; echo "0 ${h} * * * cd '${cwd}' && npx getfound run >> .getfound/run.log 2>&1") | crontab -`);
-  console.log(pc2.dim("\nRuns use your Chrome profile; the machine must be awake and logged in. Or pass --driver api for a headless, key-based run."));
+  console.log(pc3.dim("\nRuns use your Chrome profile; the machine must be awake and logged in. Or pass --driver api for a headless, key-based run."));
 });
 program.command("config").description("Print the effective config (validated).").action(() => console.log(YAML2.stringify(ConfigSchema.parse(loadConfig()))));
+registerGtmCommands(program);
 program.parseAsync(process.argv).catch((err) => fail(err instanceof Error ? err.message : String(err)));
 //# sourceMappingURL=cli.js.map

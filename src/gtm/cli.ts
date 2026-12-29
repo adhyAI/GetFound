@@ -1,0 +1,241 @@
+/** GTM commands: site audit, page check, question ranking, search performance, A/B, article check, growth log, desk, tracked links. */
+import fs from "node:fs";
+import path from "node:path";
+import type { Command } from "commander";
+import pc from "picocolors";
+import { configExists, dataDir, loadConfig } from "../config/load.js";
+import { openDb } from "../db/db.js";
+import { renderAudit, siteAudit } from "./site-audit.js";
+import { pageCheck, renderPageCheck } from "./page-check.js";
+import { parseQuestionsCsv, rankQuestions, renderRanking } from "./questions.js";
+import { renderPerformance, searchPerformance } from "./performance.js";
+import { abRead, abSize } from "./ab.js";
+import { checkArticle, renderArticleCheck } from "./article-check.js";
+import { addLog, deskApprove, deskGet, deskList, deskQueue, deskSetStatus, isLogTab, lessons, listLog, LOG_TABS, renderDesk, renderLogRows, type DeskStatus, type LogTab } from "./log.js";
+import { trackedLink } from "./links.js";
+
+const kv = (pairs: string[] | undefined): Record<string, unknown> => Object.fromEntries((pairs ?? []).map((p) => { const i = p.indexOf("="); if (i < 1) throw new Error(`--set expects key=value, got "${p}"`); const v = p.slice(i + 1); return [p.slice(0, i), /^-?\d+(\.\d+)?$/.test(v) ? Number(v) : v]; }));
+const parseData = (o: { json?: string; set?: string[] }) => ({ ...(o.json ? JSON.parse(o.json) : {}), ...kv(o.set) });
+const db = () => {
+  if (!configExists()) throw new Error("No getfound.config.yaml here. Run `getfound init` first (the log and desk live in .getfound/getfound.db).");
+  return openDb();
+};
+
+export function registerGtmCommands(program: Command): void {
+  program
+    .command("audit <url>")
+    .description("Site audit for search and AI answers: robots, sitemap, status and canonical of every page, a sample read in depth, problems ranked reachable → one address → indexed → readable → distinct → useful.")
+    .option("--max <n>", "pages to read in depth", "60")
+    .option("--all <n>", "sitemap addresses to status-check", "1000")
+    .option("--render", "read the sample through Chrome so JavaScript-only pages show their text")
+    .option("--json", "print the full report as JSON")
+    .option("--out <file>", "also save the Markdown report (default .getfound/reports/audit-<host>-<date>.md when a config exists)")
+    .action(async (url: string, o) => {
+      let deep;
+      let close: (() => Promise<void>) | undefined;
+      if (o.render) {
+        if (!configExists()) throw new Error("--render needs a getfound.config.yaml (for the Chrome settings). Run without --render or `getfound init` first.");
+        const { renderedFetcher } = await import("./render.js");
+        const r = await renderedFetcher(loadConfig());
+        deep = r.fetch;
+        close = r.close;
+      }
+      try {
+        const report = await siteAudit(url, { max: Number(o.max), maxAll: Number(o.all), deepFetcher: deep, onProgress: (m) => process.stderr.write(pc.dim(`  ${m}\n`)) });
+        const md = renderAudit(report);
+        console.log(o.json ? JSON.stringify(report, null, 2) : md);
+        let out: string | undefined = o.out;
+        if (!out && configExists()) {
+          const dir = path.join(dataDir(), "reports");
+          fs.mkdirSync(dir, { recursive: true });
+          out = path.join(dir, `audit-${new URL(report.site).host}-${report.checked}.md`);
+        }
+        if (out) {
+          fs.writeFileSync(out, md + "\n\n```json\n" + JSON.stringify(report, null, 2) + "\n```\n");
+          console.error(pc.dim(`saved ${out}`));
+        }
+      } finally {
+        await close?.();
+      }
+    });
+
+  program
+    .command("page-check <urls...>")
+    .description("Three gates for a page you want AI to cite: can it be fetched (robots, status, noindex, canonical), would it be chosen (title, description, sources, date), can the answer be lifted (headings, first sentences, tables, specifics).")
+    .option("--json")
+    .action(async (urls: string[], o) => {
+      const results = [];
+      for (const u of urls) results.push(await pageCheck(u));
+      if (o.json) console.log(JSON.stringify(results, null, 2));
+      else console.log(results.map(renderPageCheck).join("\n\n"));
+      if (!results.every((r) => r.ok)) process.exitCode = 1;
+    });
+
+  const questions = program.command("questions").description("Question map: rank buyer questions by fit (×2), proof, win and demand.");
+  questions
+    .command("rank <csv>")
+    .description("Rank a CSV with columns question, fit, proof, win, demand (0–5; demand may be blank = unknown). Fit < 3 or proof < 2 = skip.")
+    .option("--json")
+    .option("--log", "add the ranked rows to the growth log (questions tab)")
+    .action((file: string, o) => {
+      const ranked = rankQuestions(parseQuestionsCsv(fs.readFileSync(file, "utf8")));
+      console.log(o.json ? JSON.stringify(ranked, null, 2) : renderRanking(ranked));
+      if (o.log) {
+        const d = db();
+        for (const r of ranked) addLog(d, "questions", { question: r.question, buyer: r.buyer, stage: r.stage, source: r.source, demand: r.demand, fit: r.fit, proof: r.proof, win: r.win, page: r.page, format: r.format, score: r.score, verdict: r.verdict });
+        console.error(pc.dim(`logged ${ranked.length} questions`));
+      }
+    });
+
+  program
+    .command("performance <pagesCsv>")
+    .description("Sort a Search Console export (Pages or Queries CSV) into: falling → refresh, close (position 4–15) → improve, seen-not-clicked → title, weak → proof and links, working, too early.")
+    .option("--before <csv>", "the same export for the previous period")
+    .option("--min <n>", "impressions below which a row is 'too early'", "100")
+    .option("--json")
+    .action((file: string, o) => {
+      const r = searchPerformance(fs.readFileSync(file, "utf8"), o.before ? fs.readFileSync(o.before, "utf8") : undefined, Number(o.min));
+      console.log(o.json ? JSON.stringify(r, null, 2) : renderPerformance(r));
+    });
+
+  const ab = program.command("ab").description("Plan and read an A/B test honestly.");
+  ab.command("size <base> <target>")
+    .description("People needed per version to see base → target (rates as 0.02 0.03) at 95% confidence, 80% power.")
+    .action((b: string, t: string) => console.log(`${abSize(Number(b), Number(t)).toLocaleString()} people per version`));
+  ab.command("read <nA> <convA> <nB> <convB>")
+    .description("Verdict for visitors and conversions of A then B: proven / not proven / hint only.")
+    .option("--log <bet>", "record the result in the growth log (tests tab) with this bet text")
+    .action((na: string, ca: string, nb: string, cb: string, o) => {
+      const r = abRead(Number(na), Number(ca), Number(nb), Number(cb));
+      console.log(r.text);
+      if (o.log) {
+        addLog(db(), "tests", { bet: o.log, n_a: Number(na), conv_a: Number(ca), n_b: Number(nb), conv_b: Number(cb), verdict: r.verdict, ahead: r.ahead, p: Number.isNaN(r.p) ? null : Number(r.p.toFixed(4)) });
+        console.error(pc.dim("logged to tests"));
+      }
+    });
+
+  const article = program.command("article").description("Articles that answer one buyer question.");
+  article
+    .command("check <file>")
+    .description("Mechanical checks on a Markdown article: front matter, 40–60 word answer first, tables without empty cells, alt text, sources, link words, disclosure, filler, em dashes, placeholders.")
+    .option("--site <domain>", "your domain, to tell own links from sources")
+    .option("--json")
+    .action((file: string, o) => {
+      const r = checkArticle(fs.readFileSync(file, "utf8"), o.site ?? (configExists() ? loadConfig().brand.domains[0] : ""));
+      console.log(o.json ? JSON.stringify(r, null, 2) : renderArticleCheck(r));
+      if (!r.ready) process.exitCode = 1;
+    });
+
+  const log = program.command("log").description(`Growth log in .getfound/getfound.db. Tabs: ${Object.keys(LOG_TABS).join(", ")}. Add rows, never overwrite; real counts only, blank for unknown.`);
+  log
+    .command("add <tab>")
+    .description("Add a row. Give fields with --set key=value (repeatable) and/or --json '{...}'.")
+    .option("--set <kv...>", "key=value pairs")
+    .option("--json <obj>", "JSON object")
+    .action((tab: string, o) => {
+      if (!isLogTab(tab)) throw new Error(`Unknown tab "${tab}". Tabs: ${Object.keys(LOG_TABS).join(", ")}`);
+      const id = addLog(db(), tab, parseData(o));
+      console.log(pc.green(`✔ ${tab} row ${id}`));
+    });
+  log
+    .command("list [tab]")
+    .description("Show rows (newest first).")
+    .option("--since <date>", "YYYY-MM-DD")
+    .option("--limit <n>", "", "50")
+    .option("--where <kv...>", "key=value filters on the row data")
+    .option("--json")
+    .action((tab: string | undefined, o) => {
+      if (tab && !isLogTab(tab)) throw new Error(`Unknown tab "${tab}". Tabs: ${Object.keys(LOG_TABS).join(", ")}`);
+      const rows = listLog(db(), tab as LogTab | undefined, { since: o.since, limit: Number(o.limit), where: o.where ? kv(o.where) : undefined });
+      console.log(o.json ? JSON.stringify(rows, null, 2) : renderLogRows(rows));
+    });
+  log
+    .command("tabs")
+    .description("Columns each tab expects.")
+    .action(() => {
+      for (const [t, cols] of Object.entries(LOG_TABS)) console.log(`${pc.bold(t.padEnd(11))} ${cols.join(", ")}`);
+    });
+
+  program
+    .command("lessons")
+    .description("Reusable lessons from the growth log: rules are followed, hints are tried again, retired ones are kept for the record.")
+    .option("--kind <kind>", "hint | rule | retired")
+    .option("--json")
+    .action((o) => {
+      const rows = lessons(db(), o.kind);
+      console.log(o.json ? JSON.stringify(rows, null, 2) : renderLogRows(rows));
+    });
+
+  const desk = program.command("desk").description("Editorial desk: articles waiting for you. Writers queue; only you approve.");
+  desk
+    .command("list")
+    .option("--status <s>", "review | approved | changes | dropped | published")
+    .option("--json")
+    .action((o) => {
+      const rows = deskList(db(), o.status as DeskStatus | undefined);
+      console.log(o.json ? JSON.stringify(rows, null, 2) : renderDesk(rows));
+    });
+  desk
+    .command("show <id>")
+    .description("Print the article (JSON) or its body with --body.")
+    .option("--body", "print body_md only")
+    .action((id: string, o) => {
+      const a = deskGet(db(), id);
+      if (!a) throw new Error(`no article ${id}`);
+      console.log(o.body ? String(a.data.body_md ?? a.data.body ?? "") : JSON.stringify(a, null, 2));
+    });
+  desk
+    .command("queue <file>")
+    .description("Queue an article JSON file (article-format) for review.")
+    .action((file: string) => {
+      const id = deskQueue(db(), JSON.parse(fs.readFileSync(file, "utf8")));
+      console.log(pc.green(`✔ queued ${id} (status review)`));
+    });
+  desk
+    .command("approve <id>")
+    .description("Owner only: approve an article. Agents cannot do this through MCP.")
+    .option("--note <text>")
+    .action((id: string, o) => {
+      deskApprove(db(), id, o.note);
+      console.log(pc.green(`✔ ${id} approved`));
+    });
+  desk
+    .command("status <id> <status>")
+    .description("Set review | changes | dropped | published (published needs a prior approval; pass --url).")
+    .option("--note <text>", "for 'changes': what to fix")
+    .option("--url <url>", "live address when published")
+    .action((id: string, status: string, o) => {
+      deskSetStatus(db(), id, status as DeskStatus, { note: o.note, url: o.url });
+      console.log(pc.green(`✔ ${id} → ${status}`));
+    });
+
+  program
+    .command("link <pageUrl>")
+    .description("Tracked link for one published version: utm_campaign=<product>-<yyyy>-<mm>, utm_content=<angle>-<format>-<version>-<mmdd>, plus the partner link with the same code as sub-id.")
+    .requiredOption("--angle <code>", "three-letter angle code")
+    .requiredOption("--format <f>", "post | carousel | reel | video | blog | email | reddit | event")
+    .requiredOption("--variant <v>", "a | b | ... (the version of the piece)")
+    .requiredOption("--source <s>", "linkedin | email | youtube | reddit | event | ...")
+    .option("--product <name>", "defaults to the brand name in config")
+    .option("--medium <m>", "defaults by source: social | email | event | referral")
+    .option("--affiliate <url>", "partner/referral link (defaults to gtm.tracking.affiliateUrl)")
+    .option("--affiliate-param <p>", "sub-id parameter (defaults to gtm.tracking.affiliateParam)")
+    .option("--log <piece>", "record this version in the growth log (content tab) with a short name")
+    .option("--json")
+    .action((pageUrl: string, o) => {
+      const cfg = configExists() ? loadConfig() : undefined;
+      const product = o.product ?? cfg?.brand.name;
+      if (!product) throw new Error("--product is needed when there is no getfound.config.yaml");
+      const r = trackedLink({ pageUrl, product, angle: o.angle, format: o.format, version: o.variant, source: o.source, medium: o.medium, affiliateUrl: o.affiliate ?? (cfg?.gtm.tracking.affiliateUrl || undefined), affiliateParam: o.affiliateParam ?? cfg?.gtm.tracking.affiliateParam });
+      if (o.json) console.log(JSON.stringify(r, null, 2));
+      else {
+        console.log(pc.bold("Page link:   ") + r.pageLink);
+        if (r.affiliateLink) console.log(pc.bold("Partner link:") + " " + r.affiliateLink);
+        console.log(pc.dim(`code ${r.utmContent} · campaign ${r.utmCampaign}`));
+      }
+      if (o.log) {
+        addLog(db(), "content", { date: new Date().toISOString().slice(0, 10), piece: o.log, channel: o.source, tracking_code: r.utmContent, link: r.pageLink });
+        console.error(pc.dim("logged to content"));
+      }
+    });
+}

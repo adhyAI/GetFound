@@ -19,3 +19,14 @@ export { diagnose, renderDiagnosis, type Diagnosis } from "./report/diagnose.js"
 export { recommend } from "./report/recommend.js";
 export { proposeConfig, minimalConfig, fetchSiteText } from "./init.js";
 export { askClaude, askClaudeJson, llmAvailable } from "./llm/client.js";
+// GTM: site audit, page check, question map, search performance, A/B, article check, growth log, desk, tracked links.
+export { siteAudit, renderAudit, type AuditReport, type AuditIssue } from "./gtm/site-audit.js";
+export { pageCheck, checkHtml, renderPageCheck, type PageCheckResult } from "./gtm/page-check.js";
+export { rankQuestions, parseQuestionsCsv, renderRanking, type QuestionInput, type RankedQuestion } from "./gtm/questions.js";
+export { searchPerformance, parseSearchConsoleCsv, renderPerformance, type PerfReport } from "./gtm/performance.js";
+export { abSize, abRead, type AbReadResult } from "./gtm/ab.js";
+export { checkArticle, renderArticleCheck, type ArticleCheck } from "./gtm/article-check.js";
+export { addLog, listLog, lessons, renderLogRows, LOG_TABS, deskQueue, deskUpdate, deskGet, deskList, deskSetStatus, deskApprove, renderDesk, type LogTab, type LogRow, type DeskArticle, type DeskStatus } from "./gtm/log.js";
+export { trackedLink, type LinkSpec, type TrackedLink } from "./gtm/links.js";
+export { parsePage, Robots, httpFetcher, type PageInfo, type Fetcher } from "./gtm/html.js";
+export { parseCsv, csvObjects, toCsv } from "./gtm/csv.js";

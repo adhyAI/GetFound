@@ -1,0 +1,29 @@
+{
+  "brand": { "name": "Tidepool", "accent": "#e4572e", "background": "#143d59", "message": "#1f6f8b", "success": "#2a7f62" },
+  "voice_engine": "kokoro", "voice": "af_heart", "lang": "en-us", "speed": 1.12,
+  "label": "Mock-up with sample data",
+  "disclosure": "Affiliate: I may earn a commission",
+  "scenes": [
+    { "type": "messages", "mood": "problem", "headline": "Who is on today?",
+      "say": "Every Monday, your team asks the same question. Who's working today?",
+      "captions": [[0, "Every Monday, your team asks the same question."], [0.68, "Who's working today?"]],
+      "items": [
+        { "from": "Ana", "text": "Am I on the early shift?", "at": 0.05 },
+        { "from": "Luis", "text": "I swapped with Kim, I think", "at": 0.3 },
+        { "from": "Kim", "text": "Who's working today?", "at": 0.66 }
+      ] },
+    { "type": "app", "headline": "One schedule.", "title": "Tidepool schedule",
+      "say": "Tidepool puts every shift in one place. Swap a shift, and everyone sees it.",
+      "items": [
+        { "text": "Early shift: Ana and Luis", "at": 0.12 },
+        { "side": "me", "text": "Swap Luis with Kim", "at": 0.5 },
+        { "text": "Done. Everyone has been told.", "badge": "Updated", "at": 0.74 }
+      ] },
+    { "type": "form", "headline": "Time off, sorted.", "title": "Time off", "name": "Ana Reyes",
+      "say": "Time off works the same way. Check the dates, tap approve, and the cover is found.",
+      "fields": [["From", "June 3"], ["To", "June 7"], ["Cover", "Kim"]], "button": ["Approve", "✓ Approved"], "press_at": 0.66, "result": "Kim has the shifts.", "result_at": 0.78 },
+    { "type": "cta", "say": "Built for small teams. Try it at tidepool dot example.",
+      "captions": [[0, "Built for small teams."], [0.45, "Try it at tidepool.example"]],
+      "lines": ["Built for small teams.", "Free to try."], "button": "tidepool.example", "fine": "Example product. Replace everything here." }
+  ]
+}

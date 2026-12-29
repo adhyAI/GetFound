@@ -84,4 +84,26 @@ CREATE TABLE IF NOT EXISTS unmapped_brands (
   seen INTEGER NOT NULL DEFAULT 1,
   last_seen TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+-- Growth log: the shared memory of the GTM skills. One row per decision, piece, test, question,
+-- article, visibility reading, link ask, event or lesson. Rows are added, never overwritten.
+CREATE TABLE IF NOT EXISTS gtm_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tab TEXT NOT NULL,                    -- products|content|tests|questions|articles|visibility|links|events|lessons
+  data TEXT NOT NULL,                   -- JSON object
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS ix_log_tab ON gtm_log(tab);
+
+-- Editorial desk: articles waiting for the owner. Only the owner sets 'approved'.
+CREATE TABLE IF NOT EXISTS desk_articles (
+  id TEXT PRIMARY KEY,
+  status TEXT NOT NULL DEFAULT 'review', -- review|approved|changes|dropped|published
+  title TEXT NOT NULL DEFAULT '',
+  reader TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  url TEXT NOT NULL DEFAULT '',
+  data TEXT NOT NULL,                   -- full article JSON (see gtm-editorial-desk/references/article-format.md)
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 `;

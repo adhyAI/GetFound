@@ -61,6 +61,169 @@ declare const CitationRuleSchema: z.ZodObject<{
     match: string;
     category: string;
 }>;
+/** One reader the editorial desk writes for (a "lens"): a site, a named reader and the question that reader owns. */
+declare const LensSchema: z.ZodObject<{
+    id: z.ZodString;
+    /** Site or section the article is published on, e.g. "blog.acme.com" or "acme.com/guides". */
+    site: z.ZodDefault<z.ZodString>;
+    /** The reader in one line, e.g. "Owner paying the bill". */
+    reader: z.ZodString;
+    /** The one question this lens owns, e.g. "What does it cost and when does it pay back?" */
+    question: z.ZodString;
+    /** What the reader leaves with, e.g. "A formula with their own numbers". */
+    give: z.ZodDefault<z.ZodString>;
+}, "strip", z.ZodTypeAny, {
+    id: string;
+    site: string;
+    reader: string;
+    question: string;
+    give: string;
+}, {
+    id: string;
+    reader: string;
+    question: string;
+    site?: string | undefined;
+    give?: string | undefined;
+}>;
+/** Go-to-market settings used by the gtm-* skills. All optional; defaults suit a founder promoting their own product. */
+declare const GtmSchema: z.ZodObject<{
+    /** owner = your own product; client/affiliate/partner = you promote someone else's and must disclose it. */
+    relationship: z.ZodDefault<z.ZodEnum<["owner", "client", "affiliate", "partner", "none"]>>;
+    /** Exact disclosure sentence every piece uses when relationship is not owner. */
+    disclosure: z.ZodDefault<z.ZodString>;
+    /** Countries the readers are in; publish-check looks up their rules (US, DE, ...). */
+    markets: z.ZodDefault<z.ZodArray<z.ZodString, "many">>;
+    channels: z.ZodDefault<z.ZodObject<{
+        main: z.ZodDefault<z.ZodString>;
+        support: z.ZodDefault<z.ZodString>;
+        library: z.ZodDefault<z.ZodString>;
+    }, "strip", z.ZodTypeAny, {
+        main: string;
+        support: string;
+        library: string;
+    }, {
+        main?: string | undefined;
+        support?: string | undefined;
+        library?: string | undefined;
+    }>>;
+    tracking: z.ZodDefault<z.ZodObject<{
+        /** Sub-id parameter on partner links (PartnerStack: sid1). */
+        affiliateParam: z.ZodDefault<z.ZodString>;
+        /** Partner/referral link the tracked page link forwards to, if any. */
+        affiliateUrl: z.ZodDefault<z.ZodString>;
+        /** Name of the signup key event in analytics. */
+        signupEvent: z.ZodDefault<z.ZodString>;
+    }, "strip", z.ZodTypeAny, {
+        affiliateParam: string;
+        affiliateUrl: string;
+        signupEvent: string;
+    }, {
+        affiliateParam?: string | undefined;
+        affiliateUrl?: string | undefined;
+        signupEvent?: string | undefined;
+    }>>;
+    /** Readers the editorial desk writes for. Default: the brand site and the first persona. */
+    lenses: z.ZodDefault<z.ZodArray<z.ZodObject<{
+        id: z.ZodString;
+        /** Site or section the article is published on, e.g. "blog.acme.com" or "acme.com/guides". */
+        site: z.ZodDefault<z.ZodString>;
+        /** The reader in one line, e.g. "Owner paying the bill". */
+        reader: z.ZodString;
+        /** The one question this lens owns, e.g. "What does it cost and when does it pay back?" */
+        question: z.ZodString;
+        /** What the reader leaves with, e.g. "A formula with their own numbers". */
+        give: z.ZodDefault<z.ZodString>;
+    }, "strip", z.ZodTypeAny, {
+        id: string;
+        site: string;
+        reader: string;
+        question: string;
+        give: string;
+    }, {
+        id: string;
+        reader: string;
+        question: string;
+        site?: string | undefined;
+        give?: string | undefined;
+    }>, "many">>;
+    /** Paths to voice cards (Markdown) for idea-to-post. */
+    voiceCards: z.ZodDefault<z.ZodArray<z.ZodString, "many">>;
+    /** The brand's recurring video/story structure, if it has one (see gtm-scene-finder). */
+    signatureFormat: z.ZodDefault<z.ZodString>;
+    publishing: z.ZodDefault<z.ZodObject<{
+        repo: z.ZodDefault<z.ZodString>;
+        cms: z.ZodDefault<z.ZodString>;
+        branchPrefix: z.ZodDefault<z.ZodString>;
+    }, "strip", z.ZodTypeAny, {
+        repo: string;
+        cms: string;
+        branchPrefix: string;
+    }, {
+        repo?: string | undefined;
+        cms?: string | undefined;
+        branchPrefix?: string | undefined;
+    }>>;
+    /** Words the brand never uses, from creative-strategy's brand card. */
+    neverSay: z.ZodDefault<z.ZodArray<z.ZodString, "many">>;
+}, "strip", z.ZodTypeAny, {
+    relationship: "owner" | "client" | "affiliate" | "partner" | "none";
+    disclosure: string;
+    markets: string[];
+    channels: {
+        main: string;
+        support: string;
+        library: string;
+    };
+    tracking: {
+        affiliateParam: string;
+        affiliateUrl: string;
+        signupEvent: string;
+    };
+    lenses: {
+        id: string;
+        site: string;
+        reader: string;
+        question: string;
+        give: string;
+    }[];
+    voiceCards: string[];
+    signatureFormat: string;
+    publishing: {
+        repo: string;
+        cms: string;
+        branchPrefix: string;
+    };
+    neverSay: string[];
+}, {
+    relationship?: "owner" | "client" | "affiliate" | "partner" | "none" | undefined;
+    disclosure?: string | undefined;
+    markets?: string[] | undefined;
+    channels?: {
+        main?: string | undefined;
+        support?: string | undefined;
+        library?: string | undefined;
+    } | undefined;
+    tracking?: {
+        affiliateParam?: string | undefined;
+        affiliateUrl?: string | undefined;
+        signupEvent?: string | undefined;
+    } | undefined;
+    lenses?: {
+        id: string;
+        reader: string;
+        question: string;
+        site?: string | undefined;
+        give?: string | undefined;
+    }[] | undefined;
+    voiceCards?: string[] | undefined;
+    signatureFormat?: string | undefined;
+    publishing?: {
+        repo?: string | undefined;
+        cms?: string | undefined;
+        branchPrefix?: string | undefined;
+    } | undefined;
+    neverSay?: string[] | undefined;
+}>;
 declare const ConfigSchema: z.ZodObject<{
     version: z.ZodDefault<z.ZodLiteral<1>>;
     category: z.ZodString;
@@ -166,6 +329,144 @@ declare const ConfigSchema: z.ZodObject<{
         headless?: boolean | undefined;
         answerTimeoutSec?: number | undefined;
     }>>;
+    gtm: z.ZodDefault<z.ZodObject<{
+        /** owner = your own product; client/affiliate/partner = you promote someone else's and must disclose it. */
+        relationship: z.ZodDefault<z.ZodEnum<["owner", "client", "affiliate", "partner", "none"]>>;
+        /** Exact disclosure sentence every piece uses when relationship is not owner. */
+        disclosure: z.ZodDefault<z.ZodString>;
+        /** Countries the readers are in; publish-check looks up their rules (US, DE, ...). */
+        markets: z.ZodDefault<z.ZodArray<z.ZodString, "many">>;
+        channels: z.ZodDefault<z.ZodObject<{
+            main: z.ZodDefault<z.ZodString>;
+            support: z.ZodDefault<z.ZodString>;
+            library: z.ZodDefault<z.ZodString>;
+        }, "strip", z.ZodTypeAny, {
+            main: string;
+            support: string;
+            library: string;
+        }, {
+            main?: string | undefined;
+            support?: string | undefined;
+            library?: string | undefined;
+        }>>;
+        tracking: z.ZodDefault<z.ZodObject<{
+            /** Sub-id parameter on partner links (PartnerStack: sid1). */
+            affiliateParam: z.ZodDefault<z.ZodString>;
+            /** Partner/referral link the tracked page link forwards to, if any. */
+            affiliateUrl: z.ZodDefault<z.ZodString>;
+            /** Name of the signup key event in analytics. */
+            signupEvent: z.ZodDefault<z.ZodString>;
+        }, "strip", z.ZodTypeAny, {
+            affiliateParam: string;
+            affiliateUrl: string;
+            signupEvent: string;
+        }, {
+            affiliateParam?: string | undefined;
+            affiliateUrl?: string | undefined;
+            signupEvent?: string | undefined;
+        }>>;
+        /** Readers the editorial desk writes for. Default: the brand site and the first persona. */
+        lenses: z.ZodDefault<z.ZodArray<z.ZodObject<{
+            id: z.ZodString;
+            /** Site or section the article is published on, e.g. "blog.acme.com" or "acme.com/guides". */
+            site: z.ZodDefault<z.ZodString>;
+            /** The reader in one line, e.g. "Owner paying the bill". */
+            reader: z.ZodString;
+            /** The one question this lens owns, e.g. "What does it cost and when does it pay back?" */
+            question: z.ZodString;
+            /** What the reader leaves with, e.g. "A formula with their own numbers". */
+            give: z.ZodDefault<z.ZodString>;
+        }, "strip", z.ZodTypeAny, {
+            id: string;
+            site: string;
+            reader: string;
+            question: string;
+            give: string;
+        }, {
+            id: string;
+            reader: string;
+            question: string;
+            site?: string | undefined;
+            give?: string | undefined;
+        }>, "many">>;
+        /** Paths to voice cards (Markdown) for idea-to-post. */
+        voiceCards: z.ZodDefault<z.ZodArray<z.ZodString, "many">>;
+        /** The brand's recurring video/story structure, if it has one (see gtm-scene-finder). */
+        signatureFormat: z.ZodDefault<z.ZodString>;
+        publishing: z.ZodDefault<z.ZodObject<{
+            repo: z.ZodDefault<z.ZodString>;
+            cms: z.ZodDefault<z.ZodString>;
+            branchPrefix: z.ZodDefault<z.ZodString>;
+        }, "strip", z.ZodTypeAny, {
+            repo: string;
+            cms: string;
+            branchPrefix: string;
+        }, {
+            repo?: string | undefined;
+            cms?: string | undefined;
+            branchPrefix?: string | undefined;
+        }>>;
+        /** Words the brand never uses, from creative-strategy's brand card. */
+        neverSay: z.ZodDefault<z.ZodArray<z.ZodString, "many">>;
+    }, "strip", z.ZodTypeAny, {
+        relationship: "owner" | "client" | "affiliate" | "partner" | "none";
+        disclosure: string;
+        markets: string[];
+        channels: {
+            main: string;
+            support: string;
+            library: string;
+        };
+        tracking: {
+            affiliateParam: string;
+            affiliateUrl: string;
+            signupEvent: string;
+        };
+        lenses: {
+            id: string;
+            site: string;
+            reader: string;
+            question: string;
+            give: string;
+        }[];
+        voiceCards: string[];
+        signatureFormat: string;
+        publishing: {
+            repo: string;
+            cms: string;
+            branchPrefix: string;
+        };
+        neverSay: string[];
+    }, {
+        relationship?: "owner" | "client" | "affiliate" | "partner" | "none" | undefined;
+        disclosure?: string | undefined;
+        markets?: string[] | undefined;
+        channels?: {
+            main?: string | undefined;
+            support?: string | undefined;
+            library?: string | undefined;
+        } | undefined;
+        tracking?: {
+            affiliateParam?: string | undefined;
+            affiliateUrl?: string | undefined;
+            signupEvent?: string | undefined;
+        } | undefined;
+        lenses?: {
+            id: string;
+            reader: string;
+            question: string;
+            site?: string | undefined;
+            give?: string | undefined;
+        }[] | undefined;
+        voiceCards?: string[] | undefined;
+        signatureFormat?: string | undefined;
+        publishing?: {
+            repo?: string | undefined;
+            cms?: string | undefined;
+            branchPrefix?: string | undefined;
+        } | undefined;
+        neverSay?: string[] | undefined;
+    }>>;
 }, "strip", z.ZodTypeAny, {
     category: string;
     version: 1;
@@ -207,6 +508,36 @@ declare const ConfigSchema: z.ZodObject<{
         answerTimeoutSec: number;
         executablePath?: string | undefined;
         profileDir?: string | undefined;
+    };
+    gtm: {
+        relationship: "owner" | "client" | "affiliate" | "partner" | "none";
+        disclosure: string;
+        markets: string[];
+        channels: {
+            main: string;
+            support: string;
+            library: string;
+        };
+        tracking: {
+            affiliateParam: string;
+            affiliateUrl: string;
+            signupEvent: string;
+        };
+        lenses: {
+            id: string;
+            site: string;
+            reader: string;
+            question: string;
+            give: string;
+        }[];
+        voiceCards: string[];
+        signatureFormat: string;
+        publishing: {
+            repo: string;
+            cms: string;
+            branchPrefix: string;
+        };
+        neverSay: string[];
     };
 }, {
     category: string;
@@ -250,8 +581,42 @@ declare const ConfigSchema: z.ZodObject<{
         headless?: boolean | undefined;
         answerTimeoutSec?: number | undefined;
     } | undefined;
+    gtm?: {
+        relationship?: "owner" | "client" | "affiliate" | "partner" | "none" | undefined;
+        disclosure?: string | undefined;
+        markets?: string[] | undefined;
+        channels?: {
+            main?: string | undefined;
+            support?: string | undefined;
+            library?: string | undefined;
+        } | undefined;
+        tracking?: {
+            affiliateParam?: string | undefined;
+            affiliateUrl?: string | undefined;
+            signupEvent?: string | undefined;
+        } | undefined;
+        lenses?: {
+            id: string;
+            reader: string;
+            question: string;
+            site?: string | undefined;
+            give?: string | undefined;
+        }[] | undefined;
+        voiceCards?: string[] | undefined;
+        signatureFormat?: string | undefined;
+        publishing?: {
+            repo?: string | undefined;
+            cms?: string | undefined;
+            branchPrefix?: string | undefined;
+        } | undefined;
+        neverSay?: string[] | undefined;
+    } | undefined;
 }>;
 type Config = z.infer<typeof ConfigSchema>;
+type Gtm = z.infer<typeof GtmSchema>;
+type Lens = z.infer<typeof LensSchema>;
+/** Editorial-desk lenses, falling back to one lens per persona (or the brand itself). */
+declare function lensesOf(cfg: Config): Lens[];
 type Brand = z.infer<typeof BrandSchema>;
 type Persona = z.infer<typeof PersonaSchema>;
 type Topic = z.infer<typeof TopicSchema>;
@@ -746,4 +1111,368 @@ declare function llmAvailable(): {
     via: "api" | "cli" | "none";
 };
 
-export { type Brand, type BrandMetrics, BrandSchema, CITATION_CATEGORIES, type CitationCategory, CitationRuleSchema, type Config, ConfigSchema, type DB, type Diagnosis, type Driver, ENGINES, ENGINE_IDS, type EngineId, type EngineMeta, type EngineResult, INTENTS, type Intent, PROMPT_TYPES, type Persona, PersonaSchema, type PromptDraft, type PromptRow, type PromptType, type RunEvent, type RunFacts, type RunFilter, type RunJob, type RunOptions, type RunRow, type Summary, TRIGGER_WORDS, type Topic, TopicSchema, type ValidationIssue, analyzeExecution, askClaude, askClaudeJson, averagePosition, brandTable, buildSummary, citationCoverage, citationShare, classifyAll, classifyCitation, configExists, configPath, dataDir, daysAgoET, diagnose, domainOf, fetchSiteText, findMentions, generatePrompts, ingestAnswer, listPrompts, llmAvailable, loadClaims, loadConfig, loadRuns, mean, minimalConfig, num, openDb, openMemoryDb, parsePromptsCsv, pct, planJobs, projectRoot, promptBreakdown, promptId, proposeConfig, reanalyzeAll, recommend, renderDashboard, renderDiagnosis, renderMarkdown, runAll, saveConfig, sentimentPositive, setPromptActive, shareOfVoice, sinceToDate, sparkline, storeExecution, todayET, trackedBrands, upsertPrompts, validatePrompt, visibility, visibilityRank };
+/**
+ * Dependency-free HTML inspection for the site audit and page check.
+ * It is a tag tokenizer, not a browser: good enough for titles, headings, links,
+ * word counts and JSON-LD; `--render` in the CLI gets the rendered DOM from Chrome instead.
+ */
+interface Heading {
+    level: number;
+    text: string;
+    /** Text between this heading and the next one. */
+    body: string;
+}
+interface PageInfo {
+    title: string;
+    description: string;
+    canonical: string;
+    robotsMeta: string;
+    h1: number;
+    h2: number;
+    headings: Heading[];
+    tables: number;
+    images: number;
+    imagesWithoutAlt: number;
+    links: {
+        href: string;
+        text: string;
+        internal: boolean;
+    }[];
+    jsonLdTypes: string[];
+    invalidJsonLd: boolean;
+    dated: boolean;
+    author: boolean;
+    /** Main text with scripts, styles, nav, header and footer removed. */
+    text: string;
+    words: number;
+}
+declare function parsePage(html: string, baseUrl?: string): PageInfo;
+/** Minimal robots.txt reader: longest-match Allow/Disallow for the best-matching user-agent group. */
+declare class Robots {
+    private groups;
+    constructor(text: string);
+    canFetch(agent: string, path: string): boolean;
+}
+interface Fetched {
+    status: number;
+    url: string;
+    redirected: boolean;
+    xRobots: string;
+    body: string;
+    error?: string;
+}
+type Fetcher = (url: string) => Promise<Fetched>;
+declare const httpFetcher: Fetcher;
+
+/**
+ * Site audit: what stops buyers, search engines and AI crawlers from finding, reading and
+ * trusting a site. Reads robots.txt and the sitemap, checks the status and canonical of every
+ * sitemap URL, reads a sample in depth, and ranks problems in the order that matters
+ * (reachable → one address → indexed → readable → distinct → useful → convincing).
+ * It changes nothing on the site.
+ */
+
+interface AuditOptions {
+    /** Pages to read in depth (default 60). */
+    max?: number;
+    /** Sitemap URLs to status-check (default 1000). */
+    maxAll?: number;
+    fetcher?: Fetcher;
+    /** Fetcher for the in-depth sample only (e.g. rendered through Chrome); robots, sitemaps and status checks use `fetcher`. */
+    deepFetcher?: Fetcher;
+    onProgress?: (msg: string) => void;
+}
+interface Tally {
+    n: number;
+    examples: string[];
+}
+interface AuditIssue {
+    level: 1 | 2 | 3 | 4 | 5 | 6 | 7;
+    levelName: string;
+    problem: string;
+    count: number;
+    examples: string[];
+    why: string;
+    fix: string;
+}
+interface AuditReport {
+    site: string;
+    checked: string;
+    robotsStatus: number;
+    robotsBlocksAiCrawlers: string[];
+    sitemapsDeclared: string[];
+    sitemapFound: boolean;
+    sitemapUrls: number;
+    hostMismatch: {
+        sitemap: number;
+        canonical: Tally;
+    };
+    sections: Record<string, number>;
+    newest: string | null;
+    oldest: string | null;
+    distinctDates: number;
+    wholeSitemap: {
+        checked: number;
+        notOk: Tally;
+        canonicalIsHome: Tally;
+        canonicalOtherPage: Tally;
+    };
+    sampled: number;
+    problems: Record<string, Tally>;
+    duplicates: {
+        title: Dup[];
+        description: Dup[];
+        opening: Dup[];
+    };
+    answerReady: {
+        withTable: Tally;
+        dated: Tally;
+        withAuthor: Tally;
+        withImages: Tally;
+    };
+    schema: Record<string, number>;
+    homepage: {
+        title: string;
+        description: string;
+        h1: string[];
+        text: string;
+    };
+    sample: {
+        path: string;
+        status: number;
+        words: number;
+        h1: number;
+        internalLinks: number;
+        outboundLinks: number;
+        title: string;
+    }[];
+    issues: AuditIssue[];
+    good: string[];
+    notChecked: string[];
+}
+interface Dup {
+    value: string;
+    n: number;
+    examples: string[];
+}
+declare function siteAudit(siteUrl: string, opts?: AuditOptions): Promise<AuditReport>;
+declare function renderAudit(r: AuditReport): string;
+
+/**
+ * Page check: could an AI crawler fetch this page, would it be chosen, and can an answer be
+ * lifted from it? Three gates, in order. Whether the page beats the pages engines cite today
+ * is a person's call; this reports the mechanical part.
+ */
+
+interface PageCheckResult {
+    url: string;
+    status: number;
+    local: boolean;
+    fetched: string[];
+    chosen: {
+        title: string;
+        description: string;
+        outboundSources: number;
+        dated: boolean;
+        notes: string[];
+    };
+    lifted: string[];
+    words: number;
+    headings: number;
+    tables: number;
+    ok: boolean;
+}
+declare function checkHtml(html: string, url?: string): {
+    info: PageInfo;
+    fetched: string[];
+    lifted: string[];
+    chosenNotes: string[];
+};
+declare function pageCheck(url: string, fetcher?: Fetcher): Promise<PageCheckResult>;
+declare function renderPageCheck(r: PageCheckResult): string;
+
+interface QuestionInput {
+    question: string;
+    fit: number;
+    proof: number;
+    win: number;
+    demand?: number | null;
+    buyer?: string;
+    stage?: string;
+    source?: string;
+    page?: string;
+    format?: string;
+    [k: string]: unknown;
+}
+interface RankedQuestion extends QuestionInput {
+    rank: number;
+    score: number;
+    verdict: "write" | "skip";
+    why: string;
+}
+declare function rankQuestions(rows: QuestionInput[]): RankedQuestion[];
+declare function parseQuestionsCsv(text: string): QuestionInput[];
+declare function renderRanking(rows: RankedQuestion[]): string;
+
+type PerfBucket = "Falling: refresh" | "Close: improve first" | "Seen but not clicked: fix the title or offer" | "Relevant but weak: add proof and links" | "Working: leave alone" | "Too early to judge";
+interface PerfRow {
+    key: string;
+    clicks: number;
+    impressions: number;
+    position: number;
+    impressionsBefore: number;
+    clicksBefore: number;
+}
+interface PerfReport {
+    totals: {
+        clicks: number;
+        impressions: number;
+        clicksBefore?: number;
+        impressionsBefore?: number;
+    };
+    buckets: Record<PerfBucket, PerfRow[]>;
+    min: number;
+}
+declare function parseSearchConsoleCsv(text: string): Map<string, {
+    clicks: number;
+    impressions: number;
+    position: number;
+}>;
+declare function searchPerformance(nowCsv: string, beforeCsv?: string, min?: number): PerfReport;
+declare function renderPerformance(r: PerfReport): string;
+
+/**
+ * Plan and read simple A/B tests (two proportions). No dependencies.
+ * size: people needed per version at 95% confidence and 80% power.
+ * read: two-sided z-test on conversion rates with a 95% interval on the difference.
+ */
+declare function abSize(base: number, target: number): number;
+interface AbReadResult {
+    rateA: number;
+    rateB: number;
+    diff: number;
+    low: number;
+    high: number;
+    p: number;
+    verdict: "hint_only" | "proven" | "not_proven";
+    ahead: "A" | "B" | null;
+    text: string;
+}
+declare function abRead(nA: number, convA: number, nB: number, convB: number): AbReadResult;
+
+/**
+ * Mechanical checks on a Markdown article before a human reviews it. It cannot tell whether a
+ * fact is true; it catches missing front matter, a slow opening, empty table cells, vague link
+ * text, numbers without sources, undisclosed referral links, filler wording and placeholders.
+ */
+interface ArticleCheck {
+    fix: string[];
+    look: string[];
+    words: number;
+    sources: number;
+    ownLinks: number;
+    pictures: number;
+    table: boolean;
+    ready: boolean;
+    frontMatter: Record<string, string>;
+}
+declare function checkArticle(markdown: string, site?: string): ArticleCheck;
+declare function renderArticleCheck(r: ArticleCheck): string;
+
+/**
+ * Growth log and editorial desk, stored in the project's SQLite file.
+ * The log is the shared memory of every GTM skill: one row per product decision, published
+ * piece, test, question, article, visibility reading, link ask, event or lesson.
+ * The desk is the queue of articles waiting for the owner: writers never approve their own work.
+ */
+
+declare const LOG_TABS: {
+    readonly products: readonly ["product", "constraint", "customers", "deal", "next_step"];
+    readonly content: readonly ["date", "piece", "channel", "tracking_code", "link", "views", "clicks", "signups", "note"];
+    readonly tests: readonly ["bet", "version_a", "version_b", "n_a", "conv_a", "n_b", "conv_b", "verdict", "lesson"];
+    readonly questions: readonly ["question", "buyer", "stage", "source", "demand", "fit", "proof", "win", "page", "format"];
+    readonly articles: readonly ["url", "question", "published", "updated", "impressions", "clicks", "position", "signups"];
+    readonly visibility: readonly ["date", "engine", "answers", "named", "cited", "note"];
+    readonly links: readonly ["target", "contact", "asked", "result", "link_type", "visitors"];
+    readonly events: readonly ["event", "date", "place", "cost", "score", "role", "result"];
+    readonly lessons: readonly ["kind", "text", "audience", "channel", "evidence"];
+};
+type LogTab = keyof typeof LOG_TABS;
+interface LogRow {
+    id: number;
+    tab: LogTab;
+    data: Record<string, unknown>;
+    created_at: string;
+}
+declare function addLog(db: DB, tab: LogTab, data: Record<string, unknown>): number;
+declare function listLog(db: DB, tab?: LogTab, opts?: {
+    since?: string;
+    limit?: number;
+    where?: Record<string, unknown>;
+}): LogRow[];
+declare function lessons(db: DB, kind?: string): LogRow[];
+declare function renderLogRows(rows: LogRow[]): string;
+declare const DESK_STATUSES: readonly ["review", "approved", "changes", "dropped", "published"];
+type DeskStatus = (typeof DESK_STATUSES)[number];
+interface DeskArticle {
+    id: string;
+    status: DeskStatus;
+    title: string;
+    reader: string;
+    note: string;
+    url: string;
+    data: Record<string, unknown>;
+    updated_at: string;
+}
+declare function deskQueue(db: DB, article: Record<string, unknown>): string;
+/** A writer's revision: replaces the text and returns the article to review (never to approved). */
+declare function deskUpdate(db: DB, id: string, article: Record<string, unknown>): void;
+declare function deskGet(db: DB, id: string): DeskArticle | null;
+declare function deskList(db: DB, status?: DeskStatus): Omit<DeskArticle, "data">[];
+/**
+ * Change an article's status. `approved` is the owner's decision alone: it is refused unless
+ * `owner` is true, which only the CLI sets (a person at the keyboard), never the MCP tools.
+ */
+declare function deskSetStatus(db: DB, id: string, status: DeskStatus, opts?: {
+    note?: string;
+    url?: string;
+    owner?: boolean;
+}): void;
+/** The owner's approval, from the CLI only. */
+declare function deskApprove(db: DB, id: string, note?: string): void;
+declare function renderDesk(rows: Omit<DeskArticle, "data">[]): string;
+
+/**
+ * Tracked links: every published version gets its own code so a signup can be traced back to
+ * the angle, format and version that earned it.
+ *   utm_campaign = <product>-<yyyy>-<mm>
+ *   utm_content  = <angle>-<format>-<version>-<mmdd>
+ * The same code goes on the partner/affiliate link as a sub-id (PartnerStack: sid1).
+ */
+interface LinkSpec {
+    pageUrl: string;
+    product: string;
+    angle: string;
+    format: string;
+    version: string;
+    source: string;
+    medium?: string;
+    date?: Date;
+    affiliateUrl?: string;
+    affiliateParam?: string;
+}
+interface TrackedLink {
+    pageLink: string;
+    utmCampaign: string;
+    utmContent: string;
+    affiliateLink?: string;
+}
+declare function trackedLink(s: LinkSpec): TrackedLink;
+
+/** RFC 4180-ish CSV reader (quotes, embedded commas and newlines, BOM). Returns rows of strings. */
+declare function parseCsv(text: string): string[][];
+/** Rows as objects keyed by the (lower-cased, trimmed) header. */
+declare function csvObjects(text: string): Record<string, string>[];
+declare function toCsv(rows: Record<string, unknown>[], columns?: string[]): string;
+
+export { type AbReadResult, type ArticleCheck, type AuditIssue, type AuditReport, type Brand, type BrandMetrics, BrandSchema, CITATION_CATEGORIES, type CitationCategory, CitationRuleSchema, type Config, ConfigSchema, type DB, type DeskArticle, type DeskStatus, type Diagnosis, type Driver, ENGINES, ENGINE_IDS, type EngineId, type EngineMeta, type EngineResult, type Fetcher, type Gtm, GtmSchema, INTENTS, type Intent, LOG_TABS, type Lens, LensSchema, type LinkSpec, type LogRow, type LogTab, PROMPT_TYPES, type PageCheckResult, type PageInfo, type PerfReport, type Persona, PersonaSchema, type PromptDraft, type PromptRow, type PromptType, type QuestionInput, type RankedQuestion, Robots, type RunEvent, type RunFacts, type RunFilter, type RunJob, type RunOptions, type RunRow, type Summary, TRIGGER_WORDS, type Topic, TopicSchema, type TrackedLink, type ValidationIssue, abRead, abSize, addLog, analyzeExecution, askClaude, askClaudeJson, averagePosition, brandTable, buildSummary, checkArticle, checkHtml, citationCoverage, citationShare, classifyAll, classifyCitation, configExists, configPath, csvObjects, dataDir, daysAgoET, deskApprove, deskGet, deskList, deskQueue, deskSetStatus, deskUpdate, diagnose, domainOf, fetchSiteText, findMentions, generatePrompts, httpFetcher, ingestAnswer, lensesOf, lessons, listLog, listPrompts, llmAvailable, loadClaims, loadConfig, loadRuns, mean, minimalConfig, num, openDb, openMemoryDb, pageCheck, parseCsv, parsePage, parsePromptsCsv, parseQuestionsCsv, parseSearchConsoleCsv, pct, planJobs, projectRoot, promptBreakdown, promptId, proposeConfig, rankQuestions, reanalyzeAll, recommend, renderArticleCheck, renderAudit, renderDashboard, renderDesk, renderDiagnosis, renderLogRows, renderMarkdown, renderPageCheck, renderPerformance, renderRanking, runAll, saveConfig, searchPerformance, sentimentPositive, setPromptActive, shareOfVoice, sinceToDate, siteAudit, sparkline, storeExecution, toCsv, todayET, trackedBrands, trackedLink, upsertPrompts, validatePrompt, visibility, visibilityRank };

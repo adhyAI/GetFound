@@ -24,6 +24,7 @@ import { recommend } from "./report/recommend.js";
 import { minimalConfig, proposeConfig } from "./init.js";
 import { llmAvailable } from "./llm/client.js";
 import { loadRuns } from "./metrics/query.js";
+import { registerGtmCommands } from "./gtm/cli.js";
 
 // node:sqlite prints an ExperimentalWarning on Node 22; keep the CLI output clean.
 process.removeAllListeners("warning");
@@ -32,7 +33,7 @@ process.on("warning", (w) => {
 });
 
 const program = new Command();
-program.name("getfound").description("Open-source AEO engine: see how AI answer engines mention, rank and cite your brand — and what to do about it.").version("0.1.0");
+program.name("getfound").description("Open-source GTM engine for AI startups: measure how AI answer engines mention, rank and cite your brand (AEO), audit the site, rank buyer questions, check articles, track links and tests, run the editorial desk — and keep the growth log.").version("0.2.0");
 
 const fail = (msg: string): never => {
   console.error(pc.red("✖ ") + msg);
@@ -494,5 +495,7 @@ program
   .command("config")
   .description("Print the effective config (validated).")
   .action(() => console.log(YAML.stringify(ConfigSchema.parse(loadConfig()))));
+
+registerGtmCommands(program);
 
 program.parseAsync(process.argv).catch((err) => fail(err instanceof Error ? err.message : String(err)));

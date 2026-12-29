@@ -1,21 +1,39 @@
 {
   "name": "getfound",
-  "owner": { "name": "adhyAI", "url": "https://github.com/adhyAI" },
+  "owner": {
+    "name": "adhyAI",
+    "url": "https://github.com/adhyAI"
+  },
   "metadata": {
-    "description": "GetFound — open-source AEO engine. Track and improve how AI answer engines mention, rank and cite your brand, from Claude Code.",
-    "version": "0.1.0"
+    "description": "GetFound — open-source GTM engine for AI startups: AEO measurement (how AI answer engines mention, rank and cite your brand) plus the whole growth loop, from Claude Code.",
+    "version": "0.2.0"
   },
   "plugins": [
     {
       "name": "getfound",
       "source": "./plugin",
-      "description": "Run your AEO program from Claude Code: /aeo setup | run | dashboard | competitors | citations | diagnose | weekly | capture. Captures ChatGPT/Perplexity/Gemini/Claude/AI Mode answers from your own browser and scores visibility like Profound.",
-      "version": "0.1.0",
-      "author": { "name": "adhyAI" },
+      "description": "Run your GTM program from Claude Code: /aeo (setup | run | dashboard | competitors | citations | diagnose | weekly | capture) measures AI visibility from your own browser, scored like Profound; /gtm (start | research | icp | campaign | desk | audit | questions | article | publish | links | performance | events | funnel | check | test | log) runs the growth loop with an agent editorial desk you approve.",
+      "version": "0.2.0",
+      "author": {
+        "name": "adhyAI"
+      },
       "homepage": "https://github.com/adhyAI/GetFound",
       "repository": "https://github.com/adhyAI/GetFound",
       "license": "MIT",
-      "keywords": ["aeo", "seo", "geo", "ai-visibility", "chatgpt", "perplexity"],
+      "keywords": [
+        "gtm",
+        "growth",
+        "marketing",
+        "aeo",
+        "seo",
+        "geo",
+        "ai-visibility",
+        "chatgpt",
+        "perplexity",
+        "icp",
+        "content",
+        "site-audit"
+      ],
       "category": "marketing"
     }
   ]

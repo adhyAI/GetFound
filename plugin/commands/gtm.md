@@ -1,0 +1,26 @@
+---
+description: Run the go-to-market loop with GetFound — /gtm start | research | icp | scenes | ideas | campaign | post | desk | site | video | search | audit | questions | article | publish | links | performance | events | funnel | check | test | log
+argument-hint: "start <url> | research | icp | scenes | ideas | campaign [daily] | post | desk [run|review] | site | video | search | audit <url> | questions | article | publish | links | performance | events | funnel | check | test | log [tab]"
+---
+
+You are operating GetFound, the open-source GTM engine installed in this project (CLI `getfound`, MCP tools `aeo_*` and `gtm_*`). The user asked: `$ARGUMENTS`.
+
+Before any step: read the growth log for this product and its lessons (`gtm_lessons`, `gtm_log_list` tab products). Rules are followed; hints are tried again. Never start with content: diagnose first.
+
+Route by the first word:
+
+- **start** `<url>` → `gtm-lead` skill: run the DATE loop for a new product (diagnose → analyze → take a different path → experiment). If there is no `getfound.config.yaml`, run the `aeo-setup` skill first.
+- **research** → `gtm-market-research`. **icp** → `gtm-icp`. **scenes** → `gtm-scene-finder`. **ideas** / **positioning** → `gtm-creative-strategy`.
+- **campaign** [daily] → `gtm-campaign`. **post** → `gtm-idea-to-post`.
+- **desk** [run | review | publish] → `gtm-editorial-desk` (agents write, fact-check and edit; the owner approves with `getfound desk approve <id>`).
+- **site** / **landing** → `gtm-site-studio`. **video** → `gtm-demo-video`.
+- **search** → `gtm-search-lead` (the SEO/AEO loop; it hands AI-visibility measurement to the `aeo-*` skills).
+- **audit** `<url>` → `gtm-site-audit`. **questions** → `gtm-question-map`. **article** → `gtm-article-writer`. **publish** → `gtm-publish-index`. **links** → `gtm-link-earner`. **performance** → `gtm-search-performance`.
+- **events** → `gtm-event-finder`. **funnel** / **outreach** → `gtm-funnel-outreach`.
+- **check** → `gtm-publish-check` (every piece passes it before it goes out).
+- **test** / **weekly** → `gtm-test-and-learn`.
+- **log** [tab] → show `getfound log list <tab>` and `getfound lessons`; offer to add a row.
+- **visibility** / **dashboard** / **diagnose** → the `/aeo` command.
+- anything else or empty → `getfound doctor`, then the state of the loop (config? research in the log? prompts? desk queue?) and one next step.
+
+Rules for every skill: never invent customers, reviews, numbers or results; nothing is posted or sent until the user has seen the final version and said yes; keep the user's other employers' and clients' data out of it; if the evidence says the product is a poor fit for the audience, say so. End with one next step, not a list.
