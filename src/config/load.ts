@@ -7,7 +7,11 @@ import { ConfigSchema, type Config } from "./schema.js";
 export const CONFIG_FILE = "getfound.config.yaml";
 export const DATA_DIR = ".getfound";
 
-export function projectRoot(cwd = process.cwd()): string {
+/**
+ * The folder holding getfound.config.yaml. Resolution: GETFOUND_ROOT env (set this for Claude Desktop /
+ * other MCP hosts that don't start the server in your project), else walk up from cwd.
+ */
+export function projectRoot(cwd = process.env.GETFOUND_ROOT || process.cwd()): string {
   let dir = cwd;
   for (;;) {
     if (fs.existsSync(path.join(dir, CONFIG_FILE))) return dir;
@@ -56,6 +60,6 @@ export function saveConfig(cfg: Config, root = projectRoot()): string {
   return p;
 }
 
-export function configExists(root = process.cwd()): boolean {
+export function configExists(root = process.env.GETFOUND_ROOT || process.cwd()): boolean {
   return fs.existsSync(path.join(root, CONFIG_FILE));
 }

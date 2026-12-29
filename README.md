@@ -100,6 +100,14 @@ getfound init --from-url https://mysite.com
 /aeo setup · /aeo run · /aeo dashboard · /aeo competitors · /aeo citations · /aeo diagnose · /aeo weekly · /aeo capture
 ```
 
+**4. Claude Desktop (chat, not code).** The same MCP server works in the Claude desktop app. After `npm i -g getfound` and a `getfound init` in some folder, add to `claude_desktop_config.json`:
+```json
+{ "mcpServers": { "getfound": {
+    "command": "npx", "args": ["-y", "-p", "getfound", "getfound-mcp"],
+    "env": { "GETFOUND_ROOT": "C:/path/to/your/brand-folder" } } } }
+```
+Then ask Claude in chat: "what's my AEO visibility this week?" or "plan today's run". Runs started from chat use the same Chrome profile. (Claude.ai in the browser needs a remote MCP endpoint — planned as `getfound-mcp --http`.)
+
 ### Signing in to the engines (once)
 Every engine now gates answers behind an account. `getfound login` opens a **dedicated Chrome profile** (`~/.getfound/chrome-profile`, separate from your daily browser) with a tab per engine; sign in and close the window. Cookies persist for weeks. `getfound login --check` reports which engines are signed in. If you would rather not automate your own accounts, use `/aeo capture` (Claude drives the browser you are already signed into via the Claude in Chrome extension) or `--driver api` with API keys.
 

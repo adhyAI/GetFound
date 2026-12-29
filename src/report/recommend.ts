@@ -16,7 +16,7 @@ import { diagnose } from "./diagnose.js";
 export async function recommend(db: DB, cfg: Config, opts: { since?: string; write?: boolean } = {}): Promise<{ markdown: string; path?: string }> {
   const from = opts.since ?? daysAgoET(13);
   const s = buildSummary(db, cfg, { from, to: todayET() });
-  const losing = promptBreakdown(db, cfg, { from, to: todayET() }).filter((p) => (p.visibility ?? 0) < 0.34).slice(0, 15);
+  const losing = promptBreakdown(db, cfg, { from, to: todayET() }).slice(0, 40); // all prompts, lowest visibility first
   const diag = diagnose(db, cfg, {});
   const report = renderMarkdown(s);
 
@@ -33,7 +33,7 @@ Method (follow strictly):
 === DASHBOARD ===
 ${report}
 
-=== LOWEST-VISIBILITY PROMPTS (prompt id · type · visibility · brands AI named instead) ===
+=== ALL PROMPTS, LOWEST VISIBILITY FIRST (prompt id · type · visibility · brands AI named) ===
 ${losing.map((p) => `- [${p.promptId}] (${p.type}) ${p.text} → ${p.visibility === null ? "no brands" : (p.visibility * 100).toFixed(0) + "%"}; named: ${p.brandsSeen.join(", ") || "none"}`).join("\n") || "(none)"}
 
 === DROP DIAGNOSIS ===
