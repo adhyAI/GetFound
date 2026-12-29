@@ -14,6 +14,7 @@ import { reanalyzeAll } from "./analyze/pipeline.js";
 import { ingestAnswer, planJobs, runAll } from "./engines/run.js";
 import { ENGINES } from "./engines/types.js";
 import { findChrome, openChrome } from "./engines/browser/cdp.js";
+import { loadSelectors } from "./engines/browser/driver.js";
 import { apiAvailable } from "./engines/api/index.js";
 import { buildSummary, promptBreakdown } from "./report/summary.js";
 import { renderDashboard, pct } from "./report/format.js";
@@ -185,9 +186,34 @@ program
   .command("login")
   .description("Open the dedicated GetFound Chrome profile on each engine so you can sign in once.")
   .option("--engines <list>", "comma-separated subset")
+  .option("--check", "do not open tabs for sign-in; report which engines are already signed in")
   .action(async (o) => {
     const cfg = loadConfig();
     const engines = ((o.engines?.split(",") as EngineId[]) ?? cfg.engines).filter((e) => ENGINE_IDS.includes(e));
+    if (o.check) {
+      const chrome = await openChrome(cfg, { headless: true });
+      const sels = loadSelectors();
+      try {
+        for (const e of engines) {
+          const page = await chrome.context.newPage();
+          let state = "signed in";
+          try {
+            await page.goto(ENGINES[e].url.replace(/\?.*$/, ""), { waitUntil: "domcontentloaded", timeout: 30000 });
+            await page.waitForTimeout(2500);
+            const wall = /\/auth\/login|accounts\.google\.com|\/login\b|\/signup\b/.test(page.url()) || (await Promise.all((sels[e]?.loginWall ?? []).map((s) => page.locator(s).count()))).some((n) => n > 0);
+            if (wall) state = "NOT signed in";
+          } catch (err) {
+            state = `unreachable (${(err as Error).message.split("\n")[0]})`;
+          }
+          console.log(`${state.startsWith("signed") ? pc.green("✔") : pc.yellow("!")} ${e.padEnd(11)} ${state}`);
+          await page.close();
+        }
+      } finally {
+        await chrome.close();
+      }
+      console.log(pc.dim("Engines marked NOT signed in: run `getfound login` and sign in, then re-check."));
+      return;
+    }
     const chrome = await openChrome(cfg, { headless: false });
     for (const e of engines) {
       const page = await chrome.context.newPage();

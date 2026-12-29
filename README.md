@@ -77,12 +77,31 @@ Regions: the browser driver records the region label you configure but cannot ch
 
 **Terms of use.** Browser capture uses your own accounts on your own machine at human pace. Automating a consumer UI may be restricted by an engine's terms; that is your call. The API driver is the sanctioned alternative.
 
-## Claude Code plugin
+## Three ways to run it with Claude Code
 
+**1. Open this folder in Claude Code (no install).**
 ```
-claude plugin install getfound            # or: /plugin install getfound
+git clone https://github.com/getfound-dev/getfound && cd getfound
+pnpm i && pnpm build
+claude                     # then: "set up AEO tracking for https://mysite.com"  — or  /aeo setup
+```
+`CLAUDE.md` tells Claude the whole operating loop, `.mcp.json` loads the `aeo_*` MCP tools, and `.claude/commands` + `.claude/skills` provide `/aeo`. Your data stays in `./.getfound/`.
+
+**2. Install the CLI globally** and use it from any project folder (Claude Code or plain terminal).
+```
+npm i -g getfound
+getfound init --from-url https://mysite.com
+```
+
+**3. Install the plugin** (recommended once you want `/aeo` everywhere).
+```
+/plugin marketplace add getfound-dev/getfound
+/plugin install getfound
 /aeo setup · /aeo run · /aeo dashboard · /aeo competitors · /aeo citations · /aeo diagnose · /aeo weekly · /aeo capture
 ```
+
+### Signing in to the engines (once)
+Every engine now gates answers behind an account. `getfound login` opens a **dedicated Chrome profile** (`~/.getfound/chrome-profile`, separate from your daily browser) with a tab per engine; sign in and close the window. Cookies persist for weeks. `getfound login --check` reports which engines are signed in. If you would rather not automate your own accounts, use `/aeo capture` (Claude drives the browser you are already signed into via the Claude in Chrome extension) or `--driver api` with API keys.
 
 Skills encode the operating loop (setup → analyze → generate → engineer), the reading order (filter by platform first, rank over score at topic level, high-visibility/low-citation interpretations) and the weekly-brief rules (one of four actions, an owner, a measurable check). The MCP server exposes `aeo_summary`, `aeo_prompts_report`, `aeo_diagnose`, `aeo_recommend`, `aeo_plan_run`, `aeo_run`, `aeo_ingest_answer`, `aeo_raw_runs`.
 
