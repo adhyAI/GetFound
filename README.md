@@ -81,7 +81,7 @@ Regions: the browser driver records the region label you configure but cannot ch
 
 **1. Open this folder in Claude Code (no install).**
 ```
-git clone https://github.com/getfound-dev/getfound && cd getfound
+git clone https://github.com/adhyAI/GetFound && cd getfound
 pnpm i && pnpm build
 claude                     # then: "set up AEO tracking for https://mysite.com"  — or  /aeo setup
 ```
@@ -95,7 +95,7 @@ getfound init --from-url https://mysite.com
 
 **3. Install the plugin** (recommended once you want `/aeo` everywhere).
 ```
-/plugin marketplace add getfound-dev/getfound
+/plugin marketplace add adhyAI/GetFound
 /plugin install getfound
 /aeo setup · /aeo run · /aeo dashboard · /aeo competitors · /aeo citations · /aeo diagnose · /aeo weekly · /aeo capture
 ```
@@ -126,3 +126,25 @@ node dist/cli.js doctor
 ```
 
 MIT. Metric definitions and the operating loop follow publicly documented material from Profound (docs.tryprofound.com, university.tryprofound.com); GetFound is not affiliated with Profound.
+
+## Status & notes (v0.1.0, 2026-12-28)
+
+**Verified on this machine**
+- Full CLI loop on stored answers: `init` → `prompts add/import` → `ingest` → `dashboard`, `competitors`, `citations`, `prompts-report`, `diagnose`, `export`, `dashboard --md`, `run --plan`, `doctor`.
+- Metric formulas and validators: 13 unit tests (`pnpm test`).
+- Prompt generation through the `claude` CLI (no API key) — correct six-type mix, validated.
+- MCP server handshake and tool list (10 `aeo_*` tools).
+- Browser driver against live ChatGPT, Perplexity, Gemini and Claude: finds the input, types, submits, and correctly reports **blocked** when signed out. All four engines currently require an account to answer, so `getfound login` is mandatory before the first `run`.
+
+**Not yet verified — help wanted**
+- Answer / citation / fan-out selectors on the *signed-in* UIs of each engine. Expect `selectors.json` to need patches as engines ship redesigns; see CONTRIBUTING.md for the 5-step fix. Override locally with `~/.getfound/selectors.json` without rebuilding.
+- Google AI Mode (`aimode`) and AI Overviews (`aio`) capture.
+- API drivers (`--driver api`) have been written against the current OpenAI Responses, Perplexity Sonar, Gemini and Anthropic APIs but were not exercised with live keys.
+
+**Known limitations**
+- The browser driver records the configured region label but cannot change where Chrome is located; API drivers pass the region as user location.
+- Prompt Volumes (Profound's panel-based demand data) is not reproducible without licensed panels.
+- Agent/bot log analytics, FactCheck, on-page site audit, alerts and HTML export are planned for v0.2+.
+
+**Roadmap**
+v0.2: `getfound logs` (AI bot traffic from server/CDN logs with crawler verification), site audit (robots/llms.txt/schema/freshness), Slack alerts, single-file HTML report. v0.3: FactCheck accuracy score against a knowledge base, more engines (Copilot, Grok, DeepSeek, Muse Spark).

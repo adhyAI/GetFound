@@ -49,7 +49,7 @@ export function loadConfig(root = projectRoot()): Config {
 
 export function saveConfig(cfg: Config, root = projectRoot()): string {
   const p = configPath(root);
-  const header = `# GetFound configuration — https://github.com/getfound-dev/getfound
+  const header = `# GetFound configuration — https://github.com/adhyAI/GetFound
 # Edit freely. Changing topics/tags/brands re-maps stored answers at read time (history is never rewritten).
 `;
   fs.writeFileSync(p, header + YAML.stringify(cfg), "utf8");

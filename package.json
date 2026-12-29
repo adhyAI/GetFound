@@ -61,5 +61,13 @@
     "tsx": "^4.20.0",
     "typescript": "^5.8.0",
     "vitest": "^3.2.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/adhyAI/GetFound.git"
+  },
+  "homepage": "https://github.com/adhyAI/GetFound#readme",
+  "bugs": {
+    "url": "https://github.com/adhyAI/GetFound/issues"
   }
 }

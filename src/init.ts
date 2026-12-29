@@ -12,7 +12,7 @@ export async function fetchSiteText(url: string, maxPages = 4): Promise<{ url: s
     if (seen.has(u)) continue;
     seen.add(u);
     try {
-      const r = await fetch(u, { headers: { "user-agent": "Mozilla/5.0 (compatible; GetFound/0.1; +https://github.com/getfound-dev/getfound)" }, signal: AbortSignal.timeout(15000), redirect: "follow" });
+      const r = await fetch(u, { headers: { "user-agent": "Mozilla/5.0 (compatible; GetFound/0.1; +https://github.com/adhyAI/GetFound)" }, signal: AbortSignal.timeout(15000), redirect: "follow" });
       if (!r.ok) continue;
       const html = await r.text();
       out.push({ url: u, text: htmlToText(html).slice(0, 12000) });
