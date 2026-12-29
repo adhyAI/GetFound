@@ -3,7 +3,7 @@
 **Open-source AEO (Answer Engine Optimization) engine.** See how ChatGPT, Perplexity, Gemini, Claude and Google AI Mode mention, rank and cite your brand — captured from *your own browser*, scored with the same public formulas the enterprise tools use — and get told what to do about it. No SaaS, no front end, no back end. A CLI, a local SQLite file, and a Claude Code plugin so your Claude can run the whole program for you.
 
 ```
-npm i -g getfound
+npm i -g github:adhyAI/GetFound   # until the npm package is published, install straight from GitHub
 getfound init --from-url https://yoursite.com     # Claude proposes category, competitors, topics, personas
 getfound prompts generate                         # six-type prompt library, validated
 getfound login                                    # sign in once to the engines in a dedicated Chrome profile
@@ -89,7 +89,7 @@ claude                     # then: "set up AEO tracking for https://mysite.com" 
 
 **2. Install the CLI globally** and use it from any project folder (Claude Code or plain terminal).
 ```
-npm i -g getfound
+npm i -g github:adhyAI/GetFound   # until the npm package is published, install straight from GitHub
 getfound init --from-url https://mysite.com
 ```
 
@@ -103,7 +103,7 @@ getfound init --from-url https://mysite.com
 **4. Claude Desktop (chat, not code).** The same MCP server works in the Claude desktop app. After `npm i -g getfound` and a `getfound init` in some folder, add to `claude_desktop_config.json`:
 ```json
 { "mcpServers": { "getfound": {
-    "command": "npx", "args": ["-y", "-p", "getfound", "getfound-mcp"],
+    "command": "npx", "args": ["-y", "-p", "github:adhyAI/GetFound", "getfound-mcp"],
     "env": { "GETFOUND_ROOT": "C:/path/to/your/brand-folder" } } } }
 ```
 Then ask Claude in chat: "what's my AEO visibility this week?" or "plan today's run". Runs started from chat use the same Chrome profile. (Claude.ai in the browser needs a remote MCP endpoint — planned as `getfound-mcp --http`.)

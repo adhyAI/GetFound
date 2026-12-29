@@ -9,7 +9,7 @@ Goal: a reviewed `getfound.config.yaml` and 50–150 validated prompts. Identity
 
 ## Steps
 
-1. Check prerequisites: `getfound doctor` (install with `npm i -g getfound` if missing; Node ≥ 22.13). Chrome must be installed.
+1. Check prerequisites: `getfound doctor` (install with `npm i -g github:adhyAI/GetFound` if missing, or use `npx -y -p github:adhyAI/GetFound getfound …` without installing; Node ≥ 22.13). Chrome must be installed.
 2. Propose the config from the site: `getfound init --from-url https://<site>` (add `--brand`, `--competitors a,b,c` if known). Then **open the YAML and review with the user**:
    - **Competitors are a decision**: irrelevant brands shrink our share, a missing rival inflates our rank. Aim for 4–6 direct competitors an AI would actually name. Review quarterly.
    - **Aliases**: every spelling AI uses (short forms, old names, product names). Missing aliases = false "invisibility".
