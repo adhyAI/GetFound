@@ -25,6 +25,9 @@ import { abRead, abSize } from "./gtm/ab.js";
 import { checkArticle } from "./gtm/article-check.js";
 import { addLog, deskGet, deskList, deskQueue, deskSetStatus, deskUpdate, lessons, listLog, LOG_TABS, type DeskStatus, type LogTab } from "./gtm/log.js";
 import { trackedLink } from "./gtm/links.js";
+import { findGaps } from "./gtm/gaps/index.js";
+import { pickSources } from "./gtm/gaps/collectors/index.js";
+import { readLastGaps, renderGaps, writeGaps } from "./gtm/gaps/report.js";
 
 process.removeAllListeners("warning");
 
@@ -100,6 +103,19 @@ const LOG_TAB_IDS = Object.keys(LOG_TABS) as [LogTab, ...LogTab[]];
 server.tool("gtm_site_audit", "Audit a website for search and AI answers: robots.txt, sitemap, status/canonical of every sitemap URL, a sample read in depth, problems ranked reachable → one address → indexed → readable → distinct → useful, plus the homepage read as a buyer. Changes nothing. Returns Markdown and the JSON report.", { url: z.string(), max: z.number().int().min(1).max(200).default(40).describe("pages to read in depth"), maxAll: z.number().int().min(1).max(2000).default(500) }, async (a) => {
   const r = await siteAudit(a.url, { max: a.max, maxAll: a.maxAll });
   return text(renderAudit(r) + "\n\n```json\n" + JSON.stringify(r) + "\n```");
+});
+server.tool("gtm_gaps", "Find the gap to start with: collects public evidence of pain (Hacker News, Stack Exchange, GitHub issues, Reddit, App Store reviews of rivals, search suggestions), has Claude cluster it into problems in buyers' words, scores each by evidence, source spread, recency, rivals blamed and fit with the product card, and returns the ranked report with every quote linked. Slow (minutes). Stores evidence when a config exists. Cannot change the config: `getfound gaps <url> --apply` at the keyboard does that.", { url: z.string(), sources: z.array(z.string()).optional().describe("hn, stackexchange, github, reddit, appstore, suggest; default all"), max: z.number().int().min(10).max(500).default(150) }, async (a) => {
+  const cfg = configExists() ? loadConfig() : undefined;
+  const r = await findGaps(a.url, { cfg, db: cfg ? openDb() : undefined, sources: pickSources(a.sources, cfg), maxPerSource: a.max });
+  if (cfg) {
+    const w = writeGaps(r);
+    return text(w.markdown + `\n\n(saved to ${w.md})`);
+  }
+  return text(renderGaps(r) + "\n\n(no getfound.config.yaml here, so nothing was saved)");
+});
+server.tool("gtm_gaps_read", "The most recent saved gap report (Markdown), without collecting again.", { host: z.string().optional().describe("site host to pick a report for, e.g. acme.com") }, async (a) => {
+  const last = readLastGaps(undefined, a.host);
+  return text(last ? renderGaps(last.result) + `\n\n(from ${last.path})` : "No gap report saved yet. Run gtm_gaps or `getfound gaps <url>`.");
 });
 server.tool("gtm_page_check", "Three gates for a page you want AI to cite: fetched (robots for OAI-SearchBot/PerplexityBot/Claude-SearchBot/Googlebot, status, noindex, canonical), chosen (title, description, outside sources, date, author) and lifted (one H1, specific headings, short first sentences, tables, numbers).", { urls: z.array(z.string()).min(1).max(10) }, async (a) => json(await Promise.all(a.urls.map((u) => pageCheck(u)))));
 server.tool("gtm_rank_questions", "Rank buyer questions: score = 2×fit + proof + win (+ demand when known) as % of max; fit < 3 or proof < 2 = skip. Optionally log them.", { questions: z.array(z.object({ question: z.string(), fit: z.number().min(0).max(5), proof: z.number().min(0).max(5), win: z.number().min(0).max(5), demand: z.number().min(0).max(5).nullable().optional(), buyer: z.string().optional(), stage: z.string().optional(), source: z.string().optional(), page: z.string().optional(), format: z.string().optional() })), log: z.boolean().default(false) }, async (a) => {

@@ -3,6 +3,7 @@
  * rivals come first (open issues people file against a rival are the sharpest complaints).
  * GITHUB_TOKEN (optional) lifts the limit. 403/429 = rate limit = blocked, said plainly.
  */
+import { nugget } from "../seeds.js";
 import { clip, evidenceId, isoDate, rivalIn, type CollectorResult, type Evidence } from "../types.js";
 import { finish, isBlocked, parseJson, type CollectorOptions } from "./http.js";
 
@@ -22,7 +23,7 @@ export async function collectGithub(o: CollectorOptions): Promise<CollectorResul
   let queries = 0,
     blocked = 0;
   const errors: string[] = [];
-  const queriesToRun = [...o.seeds.rivals.map((r) => `"${r}" is:issue`), ...o.seeds.jobs.map((j) => `"${j}" is:issue`)];
+  const queriesToRun = [...o.seeds.rivals.map((r) => `"${r}" is:issue`), ...o.seeds.jobs.map((j) => nugget(j)).filter(Boolean).map((k) => `${k} is:issue`)];
   const headers: Record<string, string> = { accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28" };
   if (o.token) headers.authorization = `Bearer ${o.token}`;
   for (const q of queriesToRun) {

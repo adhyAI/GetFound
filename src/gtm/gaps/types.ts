@@ -48,6 +48,8 @@ export interface CollectorResult {
 export interface ProductCard {
   name: string;
   oneLiner: string;
+  /** Market category in a few words ("scheduling software"); the config's category wins when one exists. */
+  category: string;
   /** Jobs the buyer hires it for, as verbs ("send proposals that get signed"). */
   jobs: string[];
   features: string[];
@@ -64,10 +66,14 @@ export interface ProductCard {
 
 export interface Seeds {
   category: string;
+  /** Category without "software/tool/platform": what people type. */
+  core: string;
   jobs: string[];
   rivals: string[];
-  /** Search phrases the collectors run, in priority order. */
+  /** Short search phrases (2–5 words) for keyword APIs, in priority order. */
   phrases: string[];
+  /** Natural-language questions for forums that handle them (Reddit). */
+  questions: string[];
 }
 
 export interface ProblemCluster {
@@ -128,8 +134,31 @@ export function stripHtml(s: string): string {
     .replace(/&quot;/g, '"')
     .replace(/&#x27;|&#39;/g, "'")
     .replace(/&nbsp;/g, " ")
+    .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
     .replace(/\s+/g, " ")
     .trim();
+}
+
+const STOP = new Set("a an the and or of to for with without in on at by from into my me our your their his her its is are be been was were do does did how what which who when where why can could should would will i we you they it this that these those there here than then so as if not no any all some more most much many very just like get got make made need want let people someone something anything every each one two also about over under up down out off tool tools software app apps platform service solution system use using used way best free online new good better".split(" "));
+/** Content words of a phrase (what a keyword search actually matches). */
+export function contentWords(s: string): string[] {
+  return [...new Set(s.toLowerCase().replace(/[^a-z0-9 ]+/g, " ").split(/\s+/).filter((w) => w.length > 2 && !STOP.has(w)))];
+}
+
+/**
+ * Does the item speak to its seed? Keyword APIs return loose matches for long phrases; keep an
+ * item when it names a rival or carries at least two content words of the seed (one when the seed
+ * has only one). Suggestions are derived from the query itself and always pass.
+ */
+export function relevant(e: Evidence, rivals: string[]): boolean {
+  if (e.source === "suggest" || e.source === "appstore") return true;
+  if (e.rival || rivalIn(`${e.title ?? ""} ${e.text}`, rivals)) return true;
+  const words = contentWords(e.seed);
+  if (!words.length) return true;
+  const hay = `${e.title ?? ""} ${e.text}`.toLowerCase();
+  const hits = words.filter((w) => hay.includes(w)).length;
+  return hits >= Math.min(2, words.length);
 }
 
 export function isoDate(v: string | number | undefined | null): string | undefined {

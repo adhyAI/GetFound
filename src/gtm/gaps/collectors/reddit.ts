@@ -23,7 +23,7 @@ export async function collectReddit(o: CollectorOptions & { communities?: string
   const errors: string[] = [];
   const headers = { "user-agent": BROWSER_UA, accept: "application/json" };
   const scopes = o.communities?.length ? o.communities.map((c) => `https://www.reddit.com/r/${c.replace(/^r\//, "")}/search.json?restrict_sr=1&`) : ["https://www.reddit.com/search.json?"];
-  outer: for (const seed of o.seeds.phrases) {
+  outer: for (const seed of [...o.seeds.questions, ...o.seeds.phrases]) {
     for (const scope of scopes) {
       if (queries >= o.maxQueries || items.length >= o.max) break outer;
       const url = `${scope}q=${encodeURIComponent(seed)}&sort=relevance&t=year&limit=25`;

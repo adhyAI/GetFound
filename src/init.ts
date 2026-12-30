@@ -21,7 +21,7 @@ export async function fetchSiteText(url: string, maxPages = 4): Promise<{ url: s
         for (const l of links) {
           try {
             const abs = new URL(l, base);
-            if (abs.hostname === base.hostname && /pricing|features|product|about|solutions|integrations|customers|compare/i.test(abs.pathname)) queue.push(abs.toString());
+            if (abs.hostname === base.hostname && /pricing|features|product|about|solutions|integrations|customers|compare|help|docs|faq|alternative/i.test(abs.pathname)) queue.push(abs.toString());
           } catch {
             /* skip */
           }

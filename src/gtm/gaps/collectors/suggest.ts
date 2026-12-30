@@ -2,7 +2,7 @@
  * Google search suggestions: proof that people type a phrase, with no count and no date. Weak on
  * its own, useful for naming problems the way searchers do. Same endpoint gtm-question-map uses.
  */
-import { SUGGEST_MODIFIERS } from "../seeds.js";
+import { nugget, SUGGEST_MODIFIERS } from "../seeds.js";
 import { evidenceId, rivalIn, type CollectorResult, type Evidence } from "../types.js";
 import { finish, isBlocked, parseJson, type CollectorOptions } from "./http.js";
 
@@ -12,7 +12,7 @@ export async function collectSuggest(o: CollectorOptions): Promise<CollectorResu
   let queries = 0,
     blocked = 0;
   const errors: string[] = [];
-  const bases = [o.seeds.category, ...o.seeds.jobs, ...o.seeds.rivals];
+  const bases = [...new Set([o.seeds.core, ...o.seeds.rivals, ...o.seeds.jobs.map((j) => nugget(j)).filter(Boolean)])];
   outer: for (const base of bases) {
     for (const mod of SUGGEST_MODIFIERS) {
       if (queries >= o.maxQueries || items.length >= o.max) break outer;

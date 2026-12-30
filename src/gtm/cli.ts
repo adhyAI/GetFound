@@ -14,6 +14,10 @@ import { checkArticle, renderArticleCheck } from "./article-check.js";
 import { addLog, deskApprove, deskGet, deskList, deskQueue, deskSetStatus, isLogTab, lessons, listLog, LOG_TABS, renderDesk, renderLogRows, type DeskStatus, type LogTab } from "./log.js";
 import { trackedLink } from "./links.js";
 import { ensureLessonsInclude, exportLessons } from "../report/weekly.js";
+import { findGaps, gapsBudget } from "./gaps/index.js";
+import { pickSources } from "./gaps/collectors/index.js";
+import { writeGaps } from "./gaps/report.js";
+import { FAILED_STATUSES } from "./gaps/types.js";
 
 const kv = (pairs: string[] | undefined): Record<string, unknown> => Object.fromEntries((pairs ?? []).map((p) => { const i = p.indexOf("="); if (i < 1) throw new Error(`--set expects key=value, got "${p}"`); const v = p.slice(i + 1); return [p.slice(0, i), /^-?\d+(\.\d+)?$/.test(v) ? Number(v) : v]; }));
 const parseData = (o: { json?: string; set?: string[] }) => ({ ...(o.json ? JSON.parse(o.json) : {}), ...kv(o.set) });
@@ -23,6 +27,36 @@ const db = () => {
 };
 
 export function registerGtmCommands(program: Command): void {
+  program
+    .command("gaps <url>")
+    .description("Find the gap to start with: public evidence of pain (Hacker News, Stack Exchange, GitHub issues, Reddit, App Store reviews, search suggestions) clustered into problems and matched to what the product does. Every quote linked; blocked sources reported as such. Writes .getfound/reports/gaps-<host>-<date>.md")
+    .option("--sources <list>", "comma-separated sources (default: every keyless HTTP source, or gtm.gaps.sources)")
+    .option("--max <n>", "most items per source", "150")
+    .option("--no-chrome", "skip the review sites read through Chrome (g2, capterra, trustpilot, producthunt)")
+    .option("--json", "print the JSON result instead of Markdown")
+    .action(async (url: string, o) => {
+      const u = /^https?:\/\//i.test(url) ? url : `https://${url}`;
+      const cfg = configExists() ? loadConfig() : undefined;
+      const sources = pickSources(o.sources ? String(o.sources).split(",").map((s: string) => s.trim()).filter(Boolean) : undefined, cfg);
+      const b = gapsBudget(sources);
+      process.stderr.write(pc.dim(`  about ${b.requests} requests to public APIs, roughly ${Math.max(1, Math.round(b.seconds / 60))} min including Claude${cfg ? "" : "; no getfound.config.yaml here, so evidence is not stored and no competitors are known"}\n`));
+      const r = await findGaps(u, { cfg, db: cfg ? openDb() : undefined, sources, maxPerSource: Number(o.max), onProgress: (m) => process.stderr.write(pc.dim(`  ${m}\n`)) });
+      if (o.json) console.log(JSON.stringify(r, null, 2));
+      if (cfg) {
+        const w = writeGaps(r);
+        if (!o.json) console.log(w.markdown);
+        console.error(pc.dim(`saved ${w.md}`));
+      } else if (!o.json) {
+        const { renderGaps } = await import("./gaps/report.js");
+        console.log(renderGaps(r));
+      }
+      const failed = r.sources.filter((s) => FAILED_STATUSES.includes(s.status));
+      if (failed.length === r.sources.length && r.sources.length) {
+        console.error(pc.red(`✖ every source failed (${failed.map((s) => `${s.source}: ${s.status}`).join(", ")}); no evidence is not a result`));
+        process.exitCode = 2;
+      }
+    });
+
   program
     .command("audit <url>")
     .description("Site audit for search and AI answers: robots, sitemap, status and canonical of every page, a sample read in depth, problems ranked reachable → one address → indexed → readable → distinct → useful.")

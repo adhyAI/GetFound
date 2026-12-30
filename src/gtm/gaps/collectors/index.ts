@@ -1,6 +1,6 @@
 /** Runs the HTTP collectors one after another (keyless quotas are small), de-duplicates across sources. */
 import type { Config } from "../../../config/schema.js";
-import { HTTP_SOURCES, isSource, type CollectorResult, type Evidence, type Seeds, type SourceId } from "../types.js";
+import { HTTP_SOURCES, isSource, relevant, type CollectorResult, type Evidence, type Seeds, type SourceId } from "../types.js";
 import { collectAppStore } from "./appstore.js";
 import { collectGithub } from "./github.js";
 import { collectHn } from "./hn.js";
@@ -28,6 +28,8 @@ export interface CollectAllResult {
 
 /** Per-source request budgets that stay inside the keyless quotas. */
 export const QUERY_BUDGET: Record<(typeof HTTP_SOURCES)[number], number> = { hn: 20, stackexchange: 24, github: 8, reddit: 12, appstore: 12, suggest: 36 };
+/** Suggestions are weak evidence (no author, no date); they must not outnumber the rest. */
+export const ITEM_CAP: Partial<Record<(typeof HTTP_SOURCES)[number], number>> = { suggest: 40 };
 
 export function pickSources(requested: string[] | undefined, cfg?: Config): SourceId[] {
   const list = requested?.length ? requested : cfg?.gtm.gaps.sources.length ? cfg.gtm.gaps.sources : [...HTTP_SOURCES];
@@ -42,7 +44,7 @@ export async function collectAll(seeds: Seeds, cfg: Config | undefined, opts: Co
   const seen = new Set<string>();
   const items: Evidence[] = [];
   for (const source of sources) {
-    const o: CollectorOptions = { seeds, max: opts.maxPerSource ?? 150, get: opts.get ?? httpGet, sleep: opts.sleep ?? defaultSleep, maxQueries: QUERY_BUDGET[source], token: source === "github" ? (opts.githubToken ?? process.env.GITHUB_TOKEN) : undefined, debug: opts.debug };
+    const o: CollectorOptions = { seeds, max: Math.min(opts.maxPerSource ?? 150, ITEM_CAP[source] ?? Infinity), get: opts.get ?? httpGet, sleep: opts.sleep ?? defaultSleep, maxQueries: QUERY_BUDGET[source], token: source === "github" ? (opts.githubToken ?? process.env.GITHUB_TOKEN) : undefined, debug: opts.debug };
     opts.onProgress?.(`${source}: searching…`);
     let r: CollectorResult;
     try {
@@ -56,11 +58,20 @@ export async function collectAll(seeds: Seeds, cfg: Config | undefined, opts: Co
     } catch (e) {
       r = { source, status: "error", items: [], queries: 0, note: `${(e as Error).name}: ${(e as Error).message}`.slice(0, 300) };
     }
+    const kept: Evidence[] = [];
+    let offTopic = 0;
     for (const it of r.items) {
+      if (!relevant(it, seeds.rivals)) {
+        offTopic++;
+        continue;
+      }
+      kept.push(it);
       if (seen.has(it.id)) continue;
       seen.add(it.id);
       items.push(it);
     }
+    r = { ...r, items: kept, note: offTopic ? `${r.note ? r.note + "; " : ""}${offTopic} off-topic dropped` : r.note };
+    if (r.status === "ok" && !kept.length) r.status = "empty";
     results.push(r);
     opts.onProgress?.(`${source}: ${r.status}${r.items.length ? `, ${r.items.length} items` : ""}${r.note ? ` (${r.note})` : ""}`);
   }
