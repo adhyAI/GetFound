@@ -16,6 +16,8 @@ export { mergeSelectors, classifyCapture, loadSelectors, type SelectorSet, type 
 export { engineMatrix, judgeRow, renderMatrix, type MatrixRow } from "./engines/doctor.js";
 export { debug, debugEnabled, appendRunRecord, readRunRecords, runHealth, type RunRecord, type StatusCounts } from "./logs.js";
 export { migrate, hasColumn, schemaVersion, MIGRATIONS } from "./db/db.js";
+export { start, renderClosing, topFixes, type StartDeps, type StartOptions, type StartResult } from "./start.js";
+export { renderSchedule, installSchedule, currentPlatform, type ScheduleSpec } from "./schedule.js";
 export { buildSummary, promptBreakdown, baselineInfo, visibilityObs, sovObs, type Summary } from "./report/summary.js";
 export { renderDashboard, sparkline, pct, num } from "./report/format.js";
 export { interval, mde, baselineNote, analysisNote, pts, type BaselineInfo } from "./report/fmt.js";

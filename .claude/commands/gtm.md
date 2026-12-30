@@ -9,7 +9,7 @@ Before any step: read the growth log for this product and its lessons (`gtm_less
 
 Route by the first word:
 
-- **start** `<url>` → `gtm-lead` skill: run the DATE loop for a new product (diagnose → analyze → take a different path → experiment). If there is no `getfound.config.yaml`, run the `aeo-setup` skill first.
+- **start** `<url>` → the first hour. Run `getfound start <url>` (config from the site → site audit → prompts → a 3-prompt smoke run → fix list, prompt count, baseline date; idempotent, never opens Chrome for login unless `--login`). Read its closing block to the user. Then follow the `gtm-lead` skill's "Start a new product": question map (`gtm-question-map`) and ONE article brief saved as `.getfound/briefs/<date>-<slug>.md` with a `gtm_log` row on the `articles` tab (status `brief`). Briefs never enter the desk. The DATE loop (diagnose → analyze → take a different path → experiment) continues from there.
 - **research** → `gtm-market-research`. **icp** → `gtm-icp`. **scenes** → `gtm-scene-finder`. **ideas** / **positioning** → `gtm-creative-strategy`.
 - **campaign** [daily] → `gtm-campaign`. **post** → `gtm-idea-to-post`.
 - **desk** [run | review | publish] → `gtm-editorial-desk` (agents write, fact-check and edit; the owner approves with `getfound desk approve <id>`).

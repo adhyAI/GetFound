@@ -1,5 +1,7 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { createInterface } from "node:readline/promises";
 import { Command } from "commander";
 import pc from "picocolors";
@@ -11,7 +13,11 @@ import { generatePrompts } from "./prompts/generate.js";
 import { validatePrompt, defaultIntent } from "./prompts/validate.js";
 import { listPrompts, parsePromptsCsv, setPromptActive, upsertPrompts } from "./prompts/store.js";
 import { reanalyzeAll } from "./analyze/pipeline.js";
-import { ingestAnswer, jobBudget, planJobs, runAll } from "./engines/run.js";
+import { ingestAnswer, jobBudget, planJobs, runAll, type RunEvent } from "./engines/run.js";
+import { start, type StartDeps } from "./start.js";
+import { currentPlatform, installSchedule, renderSchedule } from "./schedule.js";
+import { siteAudit, renderAudit } from "./gtm/site-audit.js";
+import { logsDir, pruneLogs } from "./logs.js";
 import { ENGINES } from "./engines/types.js";
 import { findChrome, openChrome } from "./engines/browser/cdp.js";
 import { loadSelectors, overriddenEngines, selectorsOverrideFile } from "./engines/browser/driver.js";
@@ -24,7 +30,7 @@ import { baselineNote } from "./report/fmt.js";
 import { renderMarkdown } from "./report/markdown.js";
 import { diagnose } from "./report/diagnose.js";
 import { recommend } from "./report/recommend.js";
-import { minimalConfig, proposeConfig } from "./init.js";
+import { fetchSiteText, minimalConfig, proposeConfig } from "./init.js";
 import { llmAvailable } from "./llm/client.js";
 import { loadRuns } from "./metrics/query.js";
 import { registerGtmCommands } from "./gtm/cli.js";
@@ -325,32 +331,116 @@ program
       return;
     }
     if (minutes > cfg.browser.maxDailyMinutes) console.log(pc.yellow(`! ${jobs.length} executions ≈ ${minutes} min, above browser.maxDailyMinutes (${cfg.browser.maxDailyMinutes}). Consider --no-personas, --limit or fewer engines.`));
-    let done = 0,
-      total = 0;
-    const t0 = Date.now();
-    const out = await runAll(db, cfg, {
-      ...opts,
-      onEvent: (e) => {
-        if (e.type === "plan") {
-          total = e.total;
-          console.log(pc.bold(`Running ${e.total} executions`) + pc.dim(` (${e.skipped} already done today) — ${Object.entries(e.byEngine).map(([k, v]) => `${k}:${v}`).join(" ")}`));
-          if (e.total && o.driver !== "api") console.log(pc.dim(`Using your Chrome (GetFound profile), ${cfg.browser.parallelEngines ? "all engines at once" : "one engine at a time"}. Leave the window alone while it runs; ~20–40s per execution.`));
-        } else if (e.type === "done") {
-          done++;
-          const r = e.result;
-          const mark = r.status === "ok" ? (r.truncated ? pc.yellow("✔") : pc.green("✔")) : r.status === "empty" ? pc.yellow("∅") : r.status === "selector_miss" ? pc.red("?") : pc.red("✖");
-          console.log(`${mark} ${String(done).padStart(3)}/${total} ${e.job.engine.padEnd(10)} ${pc.dim(e.job.promptId)} ${e.job.promptText.slice(0, 60).padEnd(60)} ${pc.dim(`${(e.ms / 1000).toFixed(0)}s · ${r.citations.length} cites${r.truncated ? " · truncated" : ""}`)}${r.error && r.status !== "ok" ? pc.red(" " + r.error) : ""}`);
-        } else if (e.type === "engine-blocked") {
-          console.log(pc.red(`✖ ${e.engine}: stopping this engine (${e.remaining} left) — ${e.reason}`));
-        } else if (e.type === "finish") {
-          const c = e.counts;
-          const parts = [`${c.ok} ok`, c.empty ? `${c.empty} empty` : "", c.blocked ? pc.red(`${c.blocked} blocked`) : "", c.selector_miss ? pc.red(`${c.selector_miss} selector_miss`) : "", c.error ? pc.red(`${c.error} error`) : ""].filter(Boolean);
-          console.log(pc.bold(`\nDone: ${parts.join(", ")} in ${((Date.now() - t0) / 60000).toFixed(1)} min.`) + pc.dim("  → getfound dashboard"));
-          if (c.selector_miss) console.log(pc.yellow("  selector_miss: the page loaded without a wall but our selectors matched nothing. Run `getfound doctor --engines`; fix in ~/.getfound/selectors.json."));
-          if (c.blocked) console.log(pc.yellow("  blocked: a login/captcha wall. Run `getfound login --check`."));
-        }
+    const out = await runAll(db, cfg, { ...opts, onEvent: runPrinter(cfg, o.driver, (s) => console.log(s)) });
+    if (out.exitCode) process.exitCode = out.exitCode;
+  });
+
+/** The run's terminal output as an event handler, so `run`, `start` and `daily` print the same lines. */
+function runPrinter(cfg: ReturnType<typeof loadConfig>, driver: string, print: (s: string) => void): (e: RunEvent) => void {
+  let done = 0,
+    total = 0;
+  const t0 = Date.now();
+  return (e) => {
+    if (e.type === "plan") {
+      total = e.total;
+      print(pc.bold(`Running ${e.total} executions`) + pc.dim(` (${e.skipped} already done today) — ${Object.entries(e.byEngine).map(([k, v]) => `${k}:${v}`).join(" ")}`));
+      if (e.total && driver !== "api") print(pc.dim(`Using your Chrome (GetFound profile), ${cfg.browser.parallelEngines ? "all engines at once" : "one engine at a time"}. Leave the window alone while it runs; ~20–40s per execution.`));
+    } else if (e.type === "done") {
+      done++;
+      const r = e.result;
+      const mark = r.status === "ok" ? (r.truncated ? pc.yellow("✔") : pc.green("✔")) : r.status === "empty" ? pc.yellow("∅") : r.status === "selector_miss" ? pc.red("?") : pc.red("✖");
+      print(`${mark} ${String(done).padStart(3)}/${total} ${e.job.engine.padEnd(10)} ${pc.dim(e.job.promptId)} ${e.job.promptText.slice(0, 60).padEnd(60)} ${pc.dim(`${(e.ms / 1000).toFixed(0)}s · ${r.citations.length} cites${r.truncated ? " · truncated" : ""}`)}${r.error && r.status !== "ok" ? pc.red(" " + r.error) : ""}`);
+    } else if (e.type === "engine-blocked") {
+      print(pc.red(`✖ ${e.engine}: stopping this engine (${e.remaining} left) — ${e.reason}`));
+    } else if (e.type === "finish") {
+      const c = e.counts;
+      const parts = [`${c.ok} ok`, c.empty ? `${c.empty} empty` : "", c.blocked ? pc.red(`${c.blocked} blocked`) : "", c.selector_miss ? pc.red(`${c.selector_miss} selector_miss`) : "", c.error ? pc.red(`${c.error} error`) : ""].filter(Boolean);
+      print(pc.bold(`\nDone: ${parts.join(", ")} in ${((Date.now() - t0) / 60000).toFixed(1)} min.`) + pc.dim("  → getfound dashboard"));
+      if (c.selector_miss) print(pc.yellow("  selector_miss: the page loaded without a wall but our selectors matched nothing. Run `getfound doctor --engines`; fix in ~/.getfound/selectors.json."));
+      if (c.blocked) print(pc.yellow("  blocked: a login/captcha wall. Run `getfound login --check`."));
+    }
+  };
+}
+
+// ---------- start (the first hour) ----------
+program
+  .command("start <url>")
+  .description("The first hour in one command: config from your site → site audit → prompts → a 3-prompt smoke run → fix list, prompt count and baseline date. Idempotent: re-running skips what is already done today.")
+  .option("--force", "redo every step even if today's artifacts exist")
+  .option("--login", "open the GetFound Chrome profile first so you can sign in to the engines")
+  .action(async (url: string, o) => {
+    const root = process.cwd();
+    const deps: StartDeps = {
+      root,
+      today: todayET,
+      configExists: () => configExists(root),
+      loadConfig: () => loadConfig(root),
+      saveConfig: (cfg) => saveConfig(cfg, root),
+      openDb: () => openDb(root),
+      llmAvailable,
+      proposeConfig: async (u) => {
+        const pages = await fetchSiteText(u);
+        return { cfg: await proposeConfig(u, "claude-sonnet-5-6"), fetched: pages.length > 0 };
       },
-    });
+      audit: (u, onProgress) => siteAudit(u, { max: 30, maxAll: 500, onProgress }),
+      renderAudit,
+      generatePrompts: (cfg) => generatePrompts(cfg, { perTopic: 10 }),
+      validatePrompt,
+      upsertPrompts,
+      activePromptsByTopic: (db) => Object.fromEntries((db.prepare(`SELECT topic_id, COUNT(*) n FROM prompts WHERE active = 1 GROUP BY topic_id`).all() as { topic_id: string; n: number }[]).map((r) => [r.topic_id, r.n])),
+      okRowsToday: (db) => (db.prepare(`SELECT COUNT(*) n FROM executions WHERE status = 'ok' AND run_date = ?`).get(todayET()) as { n: number }).n,
+      findChrome: () => findChrome(configExists(root) ? loadConfig(root).browser.executablePath : undefined),
+      profileSignedIn: () => profileHasCookies(configExists(root) ? loadConfig(root) : undefined),
+      openLogin: async () => {
+        const cfg = loadConfig(root);
+        const chrome = await openChrome(cfg, { headless: false });
+        for (const e of cfg.engines) {
+          const page = await chrome.context.newPage();
+          await page.goto(ENGINES[e].url.replace(/\?.*$/, ""), { waitUntil: "domcontentloaded" }).catch(() => {});
+        }
+        await chrome.browser.close().catch(() => {});
+        const rl = createInterface({ input: process.stdin, output: process.stdout });
+        await rl.question("Sign in to each engine in that window, close it, then press Enter here… ");
+        rl.close();
+      },
+      run: (db, cfg, onLine) => runAll(db, cfg, { limit: 3, personas: false, onEvent: runPrinter(cfg, "cdp", onLine) }),
+      scheduleHint: "getfound schedule --install   (daily run at 06:00; or `getfound run` by hand each day)",
+    };
+    const r = await start({ url, force: !!o.force, login: !!o.login, log: (l) => console.log(l) }, deps);
+    console.log(r.closing);
+    if (r.stopped) process.exitCode = 1;
+    else if (r.run?.exitCode) process.exitCode = 2;
+  });
+
+/** Has the dedicated Chrome profile ever stored cookies (i.e. has anyone signed in there)? */
+function profileHasCookies(cfg?: ReturnType<typeof loadConfig>): boolean {
+  const dir = cfg?.browser.profileDir ?? path.join(os.homedir(), ".getfound", "chrome-profile");
+  return ["Default/Cookies", "Default/Network/Cookies"].some((f) => fs.existsSync(path.join(dir, f)) && fs.statSync(path.join(dir, f)).size > 0);
+}
+
+// ---------- daily (what the scheduler runs) ----------
+program
+  .command("daily")
+  .description("The scheduled job: `run`, then `doctor --engines`, logged to .getfound/logs/run-<date>.log (30-day retention). Exit 2 if the run had failures.")
+  .option("--cwd <dir>", "project folder (schedulers start elsewhere)")
+  .action(async (o) => {
+    if (o.cwd) process.chdir(o.cwd);
+    const cfg = loadConfig();
+    const db = openDb();
+    const dir = logsDir();
+    pruneLogs(dir, /^run-\d{4}-\d{2}-\d{2}\.log$/, 30);
+    const file = path.join(dir, `run-${todayET()}.log`);
+    const print = (s: string) => {
+      const plain = s.replace(/\x1b\[[0-9;]*m/g, "");
+      console.log(s);
+      fs.appendFileSync(file, plain + "\n");
+    };
+    print(`=== getfound daily ${new Date().toISOString()} ===`);
+    const out = await runAll(db, cfg, { onEvent: runPrinter(cfg, "cdp", print) });
+    print("");
+    const rows = await engineMatrix(cfg, { onRow: (r) => print(`${r.failed ? "✖" : "✔"} ${r.engine}`) });
+    print(renderMatrix(rows, false));
+    print(`=== exit ${out.exitCode} ===`);
     if (out.exitCode) process.exitCode = out.exitCode;
   });
 
@@ -528,17 +618,23 @@ program
 
 program
   .command("schedule")
-  .description("Print the command to run `getfound run` daily (Windows Task Scheduler / cron / launchd).")
+  .description("Schedule `getfound daily` (run, then doctor --engines) every day: Windows Task Scheduler, launchd or cron. Prints the entry; --install writes it.")
   .option("--hour <h>", "local hour", "6")
+  .option("--install", "write the scheduler entry after showing it")
+  .option("--print", "only print the entry (default)")
   .action((o) => {
-    const cwd = process.cwd();
-    const h = Number(o.hour);
-    console.log(pc.bold("Daily run — pick your platform:\n"));
-    console.log(pc.cyan("Windows (Task Scheduler):"));
-    console.log(`  schtasks /Create /SC DAILY /ST ${String(h).padStart(2, "0")}:00 /TN "GetFound AEO run" /TR "cmd /c cd /d \\"${cwd}\\" && npx getfound run"`);
-    console.log(pc.cyan("\nmacOS / Linux (cron):"));
-    console.log(`  (crontab -l 2>/dev/null; echo "0 ${h} * * * cd '${cwd}' && npx getfound run >> .getfound/run.log 2>&1") | crontab -`);
-    console.log(pc.dim("\nRuns use your Chrome profile; the machine must be awake and logged in. Or pass --driver api for a headless, key-based run."));
+    const spec = { platform: currentPlatform(), hour: Number(o.hour), cwd: process.cwd(), nodePath: process.execPath, cliPath: fileURLToPath(import.meta.url) };
+    const r = renderSchedule(spec);
+    console.log(pc.bold(`Daily run at ${String(spec.hour).padStart(2, "0")}:00 (${spec.platform}):`));
+    console.log(r.preview);
+    for (const w of r.warnings) console.log(pc.yellow("! ") + w);
+    if (!o.install) {
+      console.log(pc.dim("\nRun `getfound schedule --install` to write this entry. Prefer the API driver for headless machines: schedule `getfound run --driver api` yourself."));
+      return;
+    }
+    const result = installSchedule(r);
+    console.log(pc.green("✔ ") + result);
+    console.log(pc.dim(`The task runs \`getfound daily\`; check .getfound/logs/run-<date>.log tomorrow, or \`getfound doctor\` for the last 7 runs.`));
   });
 
 program
