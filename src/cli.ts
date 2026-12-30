@@ -18,6 +18,7 @@ import { start, type StartDeps } from "./start.js";
 import { currentPlatform, installSchedule, renderSchedule } from "./schedule.js";
 import { siteAudit, renderAudit } from "./gtm/site-audit.js";
 import { logsDir, pruneLogs } from "./logs.js";
+import { collectWeekly, ensureLessonsInclude, LESSONS_INCLUDE, renderWeekly, writeWeekly } from "./report/weekly.js";
 import { ENGINES } from "./engines/types.js";
 import { findChrome, openChrome } from "./engines/browser/cdp.js";
 import { loadSelectors, overriddenEngines, selectorsOverrideFile } from "./engines/browser/driver.js";
@@ -99,6 +100,8 @@ program
     const db = openDb();
     db.prepare(`INSERT INTO config_versions (yaml, note) VALUES (?, 'init')`).run(YAML.stringify(cfg));
     console.log(pc.green("✔ ") + `wrote ${p}`);
+    const inc = ensureLessonsInclude(process.cwd());
+    if (inc !== "present") console.log(pc.green("✔ ") + (inc === "created" ? "created CLAUDE.md" : "appended to CLAUDE.md") + ` the line \`${LESSONS_INCLUDE}\` so Claude reads your growth lessons (empty until \`getfound lessons --export\`)`);
     console.log(`  category:    ${cfg.category}`);
     console.log(`  brand:       ${cfg.brand.name} (${cfg.brand.domains.join(", ")})`);
     console.log(`  competitors: ${cfg.competitors.map((c) => c.name).join(", ") || "(none — add some!)"}`);
@@ -567,6 +570,19 @@ program
     const cfg = loadConfig();
     const d = diagnose(openDb(), cfg, { windowDays: Number(o.window) });
     console.log(o.json ? JSON.stringify(d, null, 2) : d.text);
+  });
+
+program
+  .command("weekly")
+  .description("The weekly page: numbers with intervals and the smallest detectable move, what changed, capture health, desk, tests, rules, one next action. Writes .getfound/reports/weekly-<date>.md.")
+  .option("--no-write", "print only")
+  .action((o) => {
+    const cfg = loadConfig();
+    const db = openDb();
+    if (o.write === false) return console.log(renderWeekly(collectWeekly(db, cfg)));
+    const r = writeWeekly(db, cfg);
+    console.log(r.markdown);
+    console.log(pc.green("✔ ") + r.path);
   });
 
 program

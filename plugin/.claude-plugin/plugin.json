@@ -1,6 +1,6 @@
 {
   "name": "getfound",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "One-stop open-source GTM engine for AI startups, run from Claude Code: AEO measurement (how ChatGPT/Perplexity/Gemini/Claude/Google AI Mode mention, rank and cite you, captured from your own browser and scored like Profound), plus the whole growth loop — market research, ICP, positioning, campaigns, an agent editorial desk with owner approval, site audit, question map, articles, publishing, link earning, search performance, events, funnels, tracked links, A/B tests, publish checks and a growth log. No SaaS, no front end.",
   "author": {
     "name": "GetFound contributors"

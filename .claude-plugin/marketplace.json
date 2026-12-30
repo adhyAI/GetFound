@@ -6,14 +6,14 @@
   },
   "metadata": {
     "description": "GetFound — open-source GTM engine for AI startups: AEO measurement (how AI answer engines mention, rank and cite your brand) plus the whole growth loop, from Claude Code.",
-    "version": "0.2.0"
+    "version": "0.3.0"
   },
   "plugins": [
     {
       "name": "getfound",
       "source": "./plugin",
       "description": "Run your GTM program from Claude Code: /aeo (setup | run | dashboard | competitors | citations | diagnose | weekly | capture) measures AI visibility from your own browser, scored like Profound; /gtm (start | research | icp | campaign | desk | audit | questions | article | publish | links | performance | events | funnel | check | test | log) runs the growth loop with an agent editorial desk you approve.",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "author": {
         "name": "adhyAI"
       },

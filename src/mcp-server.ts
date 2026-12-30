@@ -10,6 +10,7 @@ import { openDb, sinceToDate } from "./db/db.js";
 import { buildSummary, promptBreakdown } from "./report/summary.js";
 import { renderMarkdown } from "./report/markdown.js";
 import { analysisNote, baselineNote, interval, mde } from "./report/fmt.js";
+import { writeWeekly } from "./report/weekly.js";
 import { diagnose } from "./report/diagnose.js";
 import { recommend } from "./report/recommend.js";
 import { listPrompts } from "./prompts/store.js";
@@ -54,6 +55,11 @@ server.tool("aeo_prompts_report", "Per-prompt visibility, lowest first, with the
 server.tool("aeo_diagnose", "Six-question visibility-drop diagnosis comparing the last N days with the N before.", { windowDays: z.number().int().min(1).max(60).default(7) }, async (a) => {
   const { cfg, db } = ctx();
   return json(diagnose(db, cfg, { windowDays: a.windowDays }));
+});
+server.tool("aeo_weekly", "The weekly page as Markdown: visibility with interval and minimum detectable effect, what changed this week, capture health from the last runs, desk, tests, rules, one next action. Writes .getfound/reports/weekly-<date>.md. Read `baselineNote` lines verbatim to the user.", {}, async () => {
+  const { cfg, db } = ctx();
+  const r = writeWeekly(db, cfg);
+  return text(r.markdown + `\n\n(saved to ${r.path})`);
 });
 server.tool("aeo_recommend", "Generate this week's action brief (uses Claude). Writes .getfound/briefs/<date>.md.", { since: z.string().optional() }, async (a) => {
   const { cfg, db } = ctx();

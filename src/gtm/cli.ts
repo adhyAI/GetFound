@@ -13,6 +13,7 @@ import { abRead, abSize } from "./ab.js";
 import { checkArticle, renderArticleCheck } from "./article-check.js";
 import { addLog, deskApprove, deskGet, deskList, deskQueue, deskSetStatus, isLogTab, lessons, listLog, LOG_TABS, renderDesk, renderLogRows, type DeskStatus, type LogTab } from "./log.js";
 import { trackedLink } from "./links.js";
+import { ensureLessonsInclude, exportLessons } from "../report/weekly.js";
 
 const kv = (pairs: string[] | undefined): Record<string, unknown> => Object.fromEntries((pairs ?? []).map((p) => { const i = p.indexOf("="); if (i < 1) throw new Error(`--set expects key=value, got "${p}"`); const v = p.slice(i + 1); return [p.slice(0, i), /^-?\d+(\.\d+)?$/.test(v) ? Number(v) : v]; }));
 const parseData = (o: { json?: string; set?: string[] }) => ({ ...(o.json ? JSON.parse(o.json) : {}), ...kv(o.set) });
@@ -161,7 +162,14 @@ export function registerGtmCommands(program: Command): void {
     .description("Reusable lessons from the growth log: rules are followed, hints are tried again, retired ones are kept for the record.")
     .option("--kind <kind>", "hint | rule | retired")
     .option("--json")
+    .option("--export", "write rules and retired lessons to .getfound/LESSONS.md (included from CLAUDE.md, ≈40 lines max)")
     .action((o) => {
+      if (o.export) {
+        const file = exportLessons(db(), loadConfig());
+        const inc = ensureLessonsInclude(process.cwd());
+        console.log(pc.green("✔ ") + `wrote ${file}` + (inc === "present" ? "" : inc === "created" ? " and created CLAUDE.md including it" : " and added the include line to CLAUDE.md"));
+        return;
+      }
       const rows = lessons(db(), o.kind);
       console.log(o.json ? JSON.stringify(rows, null, 2) : renderLogRows(rows));
     });

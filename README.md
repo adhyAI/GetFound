@@ -4,14 +4,14 @@
 
 ```
 npm i -g https://github.com/adhyAI/GetFound/tarball/main   # until the npm package is published, install straight from GitHub
-getfound init --from-url https://yoursite.com     # Claude proposes category, competitors, topics, personas
-getfound prompts generate                         # six-type prompt library, validated
-getfound login                                    # sign in once to the engines in a dedicated Chrome profile
-getfound run                                      # today's executions: prompt × engine × region × persona
-getfound dashboard                                # visibility · rank · share of voice · position · citations · sentiment
-getfound audit https://yoursite.com               # what stops crawlers, AI and buyers: ranked, with exact fixes
-getfound recommend                                # weekly action brief with owners and measurable checks
+getfound start https://yoursite.com               # the first hour: config, prompts, site audit, engine check, first capture, baseline date
+getfound login                                    # sign in once to the engines in a dedicated Chrome profile (start tells you when)
+getfound schedule --install                       # one daily run at 03:00 (Task Scheduler / launchd / cron)
+getfound dashboard                                # visibility (with interval) · rank · share of voice · position · citations · sentiment
+getfound weekly                                   # the weekly page: numbers, what changed, capture health, desk, one next action
 ```
+
+`getfound start` is idempotent: run it again and it skips what is done. Underneath it are the single commands (`init --from-url`, `prompts generate`, `audit`, `doctor --engines`, `run --limit 2`), which you can also run one at a time.
 
 In Claude Code: `/aeo` runs the measurement loop, `/gtm start <url>` runs the growth loop. Requires Node ≥ 22.13 and Chrome (or Edge/Brave/Chromium). Claude is used for prompt generation, brand discovery, sentiment, recommendations and the skills: through `ANTHROPIC_API_KEY` **or** the `claude` CLI you already have.
 
@@ -38,7 +38,7 @@ In Claude Code: `/aeo` runs the measurement loop, `/gtm start <url>` runs the gr
 | "Why past numbers change" (answers stored once, config applied at read time) | same design; `getfound snapshot`, `getfound reanalyze` |
 | Diagnose a visibility drop (six questions) | `getfound diagnose`, plus the know/trust matrix and off-page order in the `aeo-diagnose` skill |
 | AI Marketer / Agents: weekly opportunities → briefs | `getfound recommend` (Claude), `/aeo weekly` |
-| REST API + MCP | library exports + `getfound-mcp` MCP server (26 tools) |
+| REST API + MCP | library exports + `getfound-mcp` MCP server (27 tools) |
 
 **Grow (GTM).** `/gtm start <url>` follows the DATE loop (Diagnose → Analyze → Take a different path → Experiment) and never starts with content.
 
@@ -66,6 +66,8 @@ Replicated from Profound's public documentation; every metric is computed **per 
 
 Variability is handled by aggregation and time, not repeat sampling: wait ~7 days for a baseline, learn your normal daily movement, and treat a move as real only when it holds on the next reading, shows on more than one engine, and exceeds normal movement.
 
+**Uncertainty is printed, not implied.** The prompt is the statistical unit. Every visibility number comes as `46% (32–68%, 6 prompts)`: a 95% interval from a seeded bootstrap over days, plus the count it rests on. The dashboard also prints the **minimum detectable effect**, the smallest week-over-week move the current data could tell from noise, so you know what a "3-point gain" is worth before you celebrate it. With fewer than 7 days of data every surface says "no baseline yet"; with fewer than 5 prompts or one engine it says so too. `getfound diagnose` calls a move real only when a paired test over prompts finds it on at least two engines and it exceeds 3 points. The method is written out in [`docs/statistics.md`](docs/statistics.md).
+
 GTM numbers follow the same honesty: search volume is **unknown** unless a source gives it; an A/B result is **proven** only when `getfound ab read` says chance is unlikely *and* the sample was planned; the growth log takes real counts only and never zero for unknown.
 
 ## The six prompt types
@@ -87,9 +89,13 @@ GTM numbers follow the same honesty: search volume is **unknown** unless a sourc
 - **Claude in Chrome**: with the plugin, `/aeo capture` makes your Claude drive the engines and store answers through the MCP tool `aeo_ingest_answer`. Zero setup, slower.
 - **APIs (`--driver api`)**: OpenAI Responses (web search), Perplexity Sonar, Gemini (Google Search grounding), Anthropic (web search) when the corresponding keys are set. Fast and schedulable, but API answers are not identical to what users see; GetFound labels the driver on every execution.
 
-**Fixing selectors.** Engines redesign their UIs. Selectors live in `src/engines/browser/selectors.json`; drop a `~/.getfound/selectors.json` with the same shape to override without upgrading, and please send a PR.
+**Every execution has a status**, and the run never pretends. `ok` is an answer; `empty` is a real answer with no text (not a failure); `blocked` is a login wall or captcha (the engine stops after 2 in a row: run `getfound login`); `selector_miss` means the UI changed and the selectors no longer match (stops after 3 in a row: run `getfound doctor --engines`); `error` is an exception, recorded with its message. The run continues on the other engines, prints counts per engine, and exits with code 2 when any row failed. A failed row never overwrites an `ok` row for the same prompt and day. Answers still streaming at the timeout are stored as `ok` with `truncated=1` and left out of the metrics unless you pass `--include-truncated`. Every run appends one line to `.getfound/logs/runs.jsonl`.
 
-**Terms of use.** Browser capture uses your own accounts on your own machine at human pace. Automating a consumer UI may be restricted by an engine's terms; that is your call. The API driver is the sanctioned alternative.
+**Checking the engines.** `getfound doctor --engines` asks each configured engine one public question, judges whether it found the input, read an answer and (for Perplexity and Gemini) cited sources, and prints a matrix. Nothing is stored. `--public` runs it in a fresh, signed-out window to tell login problems from selector problems. `GETFOUND_DEBUG=1` (or `--debug`) writes a per-step trace to `.getfound/logs/debug-<date>.log`.
+
+**Fixing selectors.** Engines redesign their UIs. Selectors live in `src/engines/browser/selectors.json`; drop a `~/.getfound/selectors.json` with the same shape to override without upgrading (it is deep-merged per engine and field, and `doctor` marks the engines it touches), and please send a PR.
+
+**Terms of use.** Browser capture uses your own accounts on your own machine. GetFound types at a human pace, runs the engines one after another by default (`browser.parallelEngines: true` to change that), and runs each prompt once a day. Automating a consumer UI may still be restricted by an engine's terms, and an engine can rate-limit or suspend an account; that is your call to make. We recommend dedicated accounts for the GetFound Chrome profile rather than your personal ones, and keeping the daily job within `browser.maxDailyMinutes` (default 180; `getfound run --plan` shows the estimate). The API driver (`--driver api`) is the sanctioned alternative, and `/aeo capture` (you or your Claude at the keyboard) is the slowest and safest.
 
 ## The GTM commands
 
@@ -120,7 +126,7 @@ claude                     # then: "grow signups for https://mysite.com"  — or
 **2. Install the CLI globally** and use it from any project folder (Claude Code or plain terminal).
 ```
 npm i -g https://github.com/adhyAI/GetFound/tarball/main
-getfound init --from-url https://mysite.com
+getfound start https://mysite.com
 ```
 
 **3. Install the plugin** (recommended once you want `/aeo` and `/gtm` everywhere).
@@ -137,11 +143,14 @@ getfound init --from-url https://mysite.com
 ```
 
 ### Signing in to the engines (once)
-Every engine now gates answers behind an account. `getfound login` opens a **dedicated Chrome profile** (`~/.getfound/chrome-profile`, separate from your daily browser) with a tab per engine; sign in and close the window. Cookies persist for weeks. `getfound login --check` reports which engines are signed in. If you would rather not automate your own accounts, use `/aeo capture` or `--driver api`.
+Every engine now gates answers behind an account. `getfound login` opens a **dedicated Chrome profile** (`~/.getfound/chrome-profile`, separate from your daily browser) with a tab per engine; sign in and close the window. Cookies persist for weeks. `getfound login --check` reports which engines are signed in. `getfound start` never opens that window on its own; it tells you when to run `login` (or pass `--login`). If you would rather not automate your own accounts, use `/aeo capture` or `--driver api`.
+
+### Running it every day
+`getfound schedule --install` registers a daily job (Windows Task Scheduler, macOS launchd, or crontab) that runs `getfound daily`: today's executions, then the engine check, both logged to `.getfound/logs/run-<date>.log`. `getfound schedule --print` shows the exact entry without installing it. The machine has to be awake at that hour.
 
 ## The founder journey
 
-Day 0: `init` and a reviewed config; `audit` of the site; `/gtm start` gives a one-page diagnosis (the constraint, the best customer, one overlooked customer, the angle to test) and starts the AEO baseline. Days 1–5: angle and page, first content through the desk, publish-check, tracked links, first test live. Day 7+: a visibility baseline, who wins each topic, which pages AI cites. Weekly: `/aeo weekly` and `gtm-test-and-learn` turn results into one action with an owner and a check, and one lesson in the log. Monthly: search performance, visibility trend, recheck the diagnosis; the constraint moves as you grow.
+Day 0: `getfound start <url>` (or `/gtm start <url>` in Claude Code): a reviewed config, the prompt library, the site audit's top fixes, a verified engine check, the first two answers, and the date the baseline will be ready. Days 1–5: angle and page, first content through the desk, publish-check, tracked links, first test live. Day 7+: a visibility baseline with its interval, who wins each topic, which pages AI cites. Weekly: `getfound weekly` (or `/aeo weekly`) and `gtm-test-and-learn` turn results into one action with an owner and a check, and one lesson in the log; `getfound lessons --export` keeps the rules in `.getfound/LESSONS.md`, which your project's `CLAUDE.md` includes so Claude follows them. Monthly: search performance, visibility trend, recheck the diagnosis; the constraint moves as you grow.
 
 ## Data
 
@@ -160,22 +169,25 @@ const audit = await siteAudit("https://example.com", { max: 30 });
 ## Development
 
 ```
-pnpm i && pnpm build && pnpm test      # 24 tests: metric formulas, validators, GTM scoring, audit on a fake site, desk rules
-node dist/cli.js doctor
+pnpm i && pnpm build && pnpm test      # 66 tests, no network: formulas, statistics, run statuses and migrations, start chain, schedule entries, weekly page, GTM scoring, desk rules
+pnpm test:live                         # drives the real engines through the signed-in profile (needs a config and `getfound login`)
+node dist/cli.js doctor --engines
 ```
 
 MIT. Metric definitions and the AEO operating loop follow publicly documented material from Profound (docs.tryprofound.com, university.tryprofound.com); the GTM playbooks are adapted from the LotosAI growth plugin, whose search skills were in turn informed by geo-seo-skills (zhuyansen, MIT), marketingskills (coreyhaines31, MIT), seo-aeo-agent-skills-tools (savenjudesajen, Apache-2.0) and seo-agent-skills (akootahq, MIT). GetFound is not affiliated with Profound. Legal notes in `gtm-publish-check` are general information, not legal advice.
 
-## Status & notes (v0.2.0, 2026-12-29)
+## Status & notes (v0.3.0, 2026-12-29)
+
+v0.3 is about trust and the first hour: every execution has an honest status and the run never overwrites a good answer with a failure; every visibility number carries a 95% interval and the smallest move the data could detect (`docs/statistics.md`); `getfound start <url>` runs the first hour end to end; `schedule --install` and `weekly` make it a habit. The design is in `docs/designs/getfound-v0-3.md`; deferred work is in `TODOS.md`.
 
 **Verified on this machine**
-- AEO loop on stored answers: `init` → `prompts add/import` → `ingest` → `dashboard`, `competitors`, `citations`, `prompts-report`, `diagnose`, `export`, `run --plan`, `doctor`; prompt generation and config proposal through the `claude` CLI.
+- AEO loop on stored answers: `init` → `prompts add/import` → `ingest` → `dashboard`, `competitors`, `citations`, `prompts-report`, `diagnose`, `weekly`, `export`, `run --plan`, `doctor`; prompt generation and config proposal through the `claude` CLI.
 - GTM commands against real inputs: `audit https://cal.com` (33,911-URL sitemap, 150 status-checked, 12 read in depth, 68 s), `page-check` on live pages, `questions rank`, `performance`, `ab`, `article check`, `log`, `lessons`, `desk` (approval refused through MCP, published refused before approval), `link`.
-- 24 unit tests; MCP server lists 26 tools; `claude plugin validate` passes for the plugin and the marketplace.
+- 66 unit tests (status sequences, stop rules, no-overwrite upsert, v0.2 database migration, bootstrap intervals pinned to seeded values, injection fence, start chain with every failure row, schedule entries with hostile paths, weekly next-action order); MCP server lists 27 tools; `claude plugin validate` passes for the plugin and the marketplace.
 - Browser driver against live ChatGPT, Perplexity, Gemini and Claude: finds the input, types, submits, and correctly reports **blocked** when signed out.
 
 **Not yet verified — help wanted**
-- Answer / citation / fan-out selectors on the *signed-in* UIs of each engine; Google AI Mode and AI Overviews capture; API drivers with live keys.
+- Answer / citation / fan-out selectors on the *signed-in* UIs of each engine (`pnpm test:live` and `getfound doctor --engines` are the checks); Google AI Mode and AI Overviews capture; API drivers with live keys; the installed schedule on macOS and Linux (rendered and unit-tested, not run).
 - `getfound audit --render` on a JavaScript-only site (code path shares the engine driver's Chrome session).
 - The demo-video scripts (`plugin/skills/gtm-demo-video/scripts`, Python + ffmpeg + a TTS model) were carried over, not re-run here.
 

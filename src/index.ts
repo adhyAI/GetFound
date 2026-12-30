@@ -18,6 +18,7 @@ export { debug, debugEnabled, appendRunRecord, readRunRecords, runHealth, type R
 export { migrate, hasColumn, schemaVersion, MIGRATIONS } from "./db/db.js";
 export { start, renderClosing, topFixes, type StartDeps, type StartOptions, type StartResult } from "./start.js";
 export { renderSchedule, installSchedule, currentPlatform, type ScheduleSpec } from "./schedule.js";
+export { collectWeekly, renderWeekly, writeWeekly, nextAction, renderLessons, exportLessons, ensureLessonsInclude, type WeeklyInput } from "./report/weekly.js";
 export { buildSummary, promptBreakdown, baselineInfo, visibilityObs, sovObs, type Summary } from "./report/summary.js";
 export { renderDashboard, sparkline, pct, num } from "./report/format.js";
 export { interval, mde, baselineNote, analysisNote, pts, type BaselineInfo } from "./report/fmt.js";

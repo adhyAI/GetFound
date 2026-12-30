@@ -4,25 +4,27 @@ This folder is an open-source go-to-market (GTM) engine for AI startups. When a 
 
 ## First time in this folder
 1. `pnpm i && pnpm build` (Node ≥ 22.13). Then `node dist/cli.js doctor` — it reports Chrome, Claude access, config and DB. Use `node dist/cli.js …` or, after `npm i -g https://github.com/adhyAI/GetFound/tarball/main`, plain `getfound …`.
-2. Ask the person for their website URL. Run `getfound init --from-url <url>`, then open `getfound.config.yaml` with them: competitors are a decision (4–6 real rivals), aliases matter, topics are buyer jobs, personas ≤3 with pain points. Fill the `gtm:` section (relationship and disclosure, markets, channels, lenses).
-3. `getfound prompts generate` → review the six-type validation output.
-4. `getfound login` (opens a dedicated Chrome profile; they sign in to each engine once; cookies persist). Then `getfound login --check`.
-5. `getfound run --limit 3` as a smoke test, then `getfound run`. Start this on day one: the visibility baseline takes about a week.
-6. `getfound audit <url>` for the site, then the GTM loop: `/gtm start <url>` (diagnose → analyze → different path → experiment).
-7. Weekly: `getfound dashboard`, `getfound diagnose`, `getfound recommend`, `getfound desk list`, `getfound lessons`.
+2. Ask the person for their website URL. Run `getfound start <url>`: it chains `init --from-url`, `prompts generate`, `audit`, `doctor --engines` and `run --limit 2`, is idempotent per day, never opens the login window on its own, and ends with the engines that answered, the top 3 site fixes, the prompt count, the baseline date (today + 7) and the next command. If it reports engines not signed in: `getfound login`, then `getfound start <url>` again (or `--login` to open the window from start).
+3. Open `getfound.config.yaml` with them: competitors are a decision (4–6 real rivals), aliases matter, topics are buyer jobs, personas ≤3 with pain points. Fill the `gtm:` section (relationship and disclosure, markets, channels, lenses). After edits: `getfound prompts validate`, `getfound reanalyze`, `getfound snapshot`.
+4. `getfound schedule --install` (daily `getfound daily` = run + engine check, logged to `.getfound/logs/run-<date>.log`). `--print` shows the entry first. Start this on day one: the visibility baseline takes about a week.
+5. The GTM loop: `/gtm start <url>` (diagnose → analyze → different path → experiment) ends the first hour with one brief in `.getfound/briefs/`.
+6. Weekly: `getfound weekly` (one page: numbers with intervals, what changed, capture health, desk, tests, rules, one next action), then `getfound diagnose` if something moved, `getfound recommend`, `getfound desk list`, `getfound lessons --export` (writes `.getfound/LESSONS.md`, included from this file so the rules are followed).
+7. When capture looks wrong: `getfound doctor --engines` (smoke matrix, nothing stored; `--public` for signed-out), `GETFOUND_DEBUG=1` for a step trace in `.getfound/logs/debug-<date>.log`, `.getfound/logs/runs.jsonl` for run history.
 
 Commands: `/aeo` (`.claude/commands/aeo.md`) routes the measurement loop; `/gtm` (`.claude/commands/gtm.md`) routes the growth loop. Skills in `.claude/skills/`: `aeo-*` (setup, run, dashboard, diagnose, weekly, browser capture) and `gtm-*` (lead, market research, ICP, scene finder, creative strategy, campaign, idea-to-post, editorial desk, site studio, demo video, search lead, site audit, question map, article writer, publish-index, link earner, search performance, event finder, funnel/outreach, publish check, test-and-learn). Agents in `.claude/agents/`: `lens-writer`, `fact-checker`, `desk-editor`. The MCP server in `.mcp.json` exposes `aeo_*` and `gtm_*` tools — prefer them for numbers.
 
 ## Rules when reporting numbers
 - Visibility = answers naming us ÷ answers naming any brand; every metric is computed per engine and averaged with equal weight. Say so the first time a number appears.
 - Filter by platform first; at topic level rank beats score.
-- Fewer than ~7 days of data → no baseline yet; say it. A move is real only if it holds on the next reading, shows on >1 engine, and exceeds normal daily movement.
-- Never invent results for engines that failed or were blocked; report them as such. Never invent customers, reviews, search volumes or test results: unknown stays unknown.
+- Fewer than ~7 days of data → no baseline yet; say it (the tools print a `baselineNote`; read it verbatim). A move is real only if it holds on the next reading, shows on >1 engine, and exceeds normal daily movement; `getfound diagnose` applies this as a paired test over prompts on ≥2 engines with a 3-point minimum.
+- Quote visibility with its interval and count as the tools print it (`46% (32–68%, 6 prompts)`), and the minimum detectable effect when judging a change. The prompt is the unit; fewer than 5 prompts or one engine is flagged, not averaged away. Method: `docs/statistics.md`.
+- Execution statuses: `ok`, `empty` (real answer, no text, not a failure), `blocked` (login wall), `selector_miss` (UI changed), `error`. Never invent results for engines that failed or were blocked; report them as such, with the command that fixes them (`getfound login` or `getfound doctor --engines`). Answers marked `truncated` are excluded from metrics unless `--include-truncated`; `analysis_status` `pending`/`partial` rows mean brand discovery and sentiment are incomplete (`getfound reanalyze --incomplete`). Never invent customers, reviews, search volumes or test results: unknown stays unknown.
 - Nothing is published, posted or sent until the person has seen the final version and said yes. Only they approve desk articles (`getfound desk approve`); the MCP tools cannot.
 
 ## Code map
-- `src/metrics/compute.ts` — AEO formulas (tested in `test/metrics.test.ts`).
+- `src/metrics/compute.ts` — AEO formulas (tested in `test/metrics.test.ts`); `src/metrics/stats.ts` — bootstrap intervals, MDE, paired test (`test/stats.test.ts`, `docs/statistics.md`).
+- `src/start.ts` — the first-hour chain behind `getfound start`; `src/schedule.ts` — daily job entries per OS; `src/logs.ts` — `runs.jsonl`, debug trace, run health; `src/engines/doctor.ts` — smoke matrix; `src/report/weekly.ts` — weekly page, `LESSONS.md` export, CLAUDE.md include.
 - `src/engines/browser/` — Chrome-over-CDP driver; `selectors.json` is what breaks when an engine redesigns (override with `~/.getfound/selectors.json`). `src/engines/api/` — optional API drivers.
 - `src/analyze/` — mentions, citation classifier, Claude claim extraction. `src/report/` — dashboard, Markdown, diagnose, recommend.
 - `src/gtm/` — site audit, page check, question ranking, Search Console performance, A/B stats, article check, growth log + desk, tracked links (tested in `test/gtm.test.ts`); `src/gtm/cli.ts` registers their commands.
-- Data: `./.getfound/getfound.db` (node:sqlite): executions and derived AEO rows, `gtm_log`, `desk_articles`; plus screenshots, reports, briefs. Answers are immutable; `getfound reanalyze` recomputes derived rows after config changes.
+- Data: `./.getfound/getfound.db` (node:sqlite, `schema_version` + additive migrations in `src/db/db.ts`): executions (with `status`, `truncated`, `analysis_status`) and derived AEO rows, `gtm_log`, `desk_articles`; plus screenshots, reports (`weekly-<date>.md`), briefs, logs. Answers are immutable; a failed row never overwrites an `ok` row; `getfound reanalyze` recomputes derived rows after config changes.
