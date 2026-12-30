@@ -21,6 +21,7 @@ export { renderSchedule, installSchedule, currentPlatform, type ScheduleSpec } f
 export { collectWeekly, renderWeekly, writeWeekly, nextAction, renderLessons, exportLessons, ensureLessonsInclude, type WeeklyInput } from "./report/weekly.js";
 export { findGaps, gapsBudget, type FindGapsOptions } from "./gtm/gaps/index.js";
 export { collectAll, pickSources, renderSources } from "./gtm/gaps/collectors/index.js";
+export { collectReviews, readSite, loadReviewSelectors, parseRating, looksBlocked, slugFor, domainFor, toEvidence, type ReviewSite } from "./gtm/gaps/collectors/review-sites.js";
 export { productCard, ProductCardSchema } from "./gtm/gaps/product.js";
 export { clusterEvidence, ClusterSchema, mergeClusters } from "./gtm/gaps/cluster.js";
 export { scoreCluster, rankGaps, WEIGHTS } from "./gtm/gaps/score.js";

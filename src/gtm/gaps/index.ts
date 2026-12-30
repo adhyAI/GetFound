@@ -27,18 +27,20 @@ export interface FindGapsOptions {
   card?: ProductCard;
   fetchPages?: (url: string) => Promise<{ url: string; text: string }[]>;
   collect?: Pick<CollectAllOptions, "get" | "sleep" | "githubToken">;
-  /** Chrome review collectors run by the caller (PR3); returns extra results. */
-  chrome?: (seeds: ReturnType<typeof seedsFrom>) => Promise<Awaited<ReturnType<typeof collectAll>>>;
+  /** Review sites through Chrome (needs a config for the Chrome settings). `redditBlocked` asks it to read Reddit's web UI too. */
+  chrome?: (seeds: ReturnType<typeof seedsFrom>, redditBlocked: boolean) => Promise<Awaited<ReturnType<typeof collectAll>>>;
   onProgress?: (m: string) => void;
   today?: string;
 }
 
 /** Rough wall-clock estimate so the person knows what they are starting. */
-export function gapsBudget(sources: SourceId[], chromePages = 0): { requests: number; seconds: number } {
+export function gapsBudget(sources: SourceId[], rivals = 3): { requests: number; chromePages: number; seconds: number } {
   const http = sources.filter((s) => (HTTP_SOURCES as readonly string[]).includes(s)).length;
+  const chromeSites = sources.filter((s) => !(HTTP_SOURCES as readonly string[]).includes(s)).length;
   const requests = http * 20;
-  const seconds = requests * 1 + chromePages * 15 + 60; // + Claude
-  return { requests, seconds };
+  const chromePages = chromeSites * Math.max(1, rivals) * 2;
+  const seconds = requests * 1 + chromePages * 8 + 90; // + Claude
+  return { requests, chromePages, seconds };
 }
 
 export async function findGaps(url: string, o: FindGapsOptions = {}): Promise<GapsResult> {
@@ -55,7 +57,8 @@ export async function findGaps(url: string, o: FindGapsOptions = {}): Promise<Ga
 
   const collected = await collectAll(seeds, o.cfg, { sources: o.sources, maxPerSource: o.maxPerSource, onProgress: say, ...o.collect });
   if (o.chrome) {
-    const extra = await o.chrome(seeds);
+    const redditBlocked = collected.results.some((r) => r.source === "reddit" && r.status === "blocked");
+    const extra = await o.chrome(seeds, redditBlocked);
     collected.results.push(...extra.results);
     const seen = new Set(collected.items.map((i) => i.id));
     for (const it of extra.items) if (!seen.has(it.id)) collected.items.push(it);

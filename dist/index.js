@@ -156,9 +156,9 @@ function safeUrl(u, base) {
     return null;
   }
 }
-function matchRule(rule, path12) {
+function matchRule(rule, path13) {
   const esc = rule.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*");
-  return new RegExp("^" + esc.replace(/\\\$$/, "$")).test(path12);
+  return new RegExp("^" + esc.replace(/\\\$$/, "$")).test(path13);
 }
 async function mapLimit(items, limit, fn) {
   const out = new Array(items.length);
@@ -205,7 +205,7 @@ var init_html = __esm({
           } else lastWasAgent = false;
         }
       }
-      canFetch(agent, path12) {
+      canFetch(agent, path13) {
         const a = agent.toLowerCase();
         let group = this.groups.filter((g) => g.agents.some((n) => n !== "*" && a.includes(n))).sort((x, y) => Math.max(...y.agents.map((s) => s.length)) - Math.max(...x.agents.map((s) => s.length)))[0];
         if (!group) group = this.groups.find((g) => g.agents.includes("*"));
@@ -213,7 +213,7 @@ var init_html = __esm({
         let best = null;
         for (const r of group.rules) {
           if (!r.path) continue;
-          if (matchRule(r.path, path12) && (!best || r.path.length > best.path.length || r.path.length === best.path.length && r.allow)) best = r;
+          if (matchRule(r.path, path13) && (!best || r.path.length > best.path.length || r.path.length === best.path.length && r.allow)) best = r;
         }
         return best ? best.allow : true;
       }
@@ -3096,11 +3096,11 @@ ${p.text}`).join("\n\n").slice(0, 4e4) || "(could not fetch the site \u2014 infe
 function slug(s) {
   return s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40);
 }
-function minimalConfig(brandName, domain, category) {
+function minimalConfig(brandName, domain, category, competitors = []) {
   return ConfigSchema.parse({
     category,
     brand: { name: brandName, aliases: [], domains: [domain] },
-    competitors: [],
+    competitors: competitors.map((name) => ({ name, aliases: [], domains: [] })),
     topics: [{ id: "core", name: `${category} \u2014 core`, attributes: [] }]
   });
 }
@@ -3188,7 +3188,7 @@ Group the evidence into distinct PROBLEMS (not features, not sources). For each 
 - "cheapestTest": the smallest real-world check of this gap (one post in a named community, five conversations with a named role, one small ad)
 - "offTopic": true when the problem is unrelated to the product's category and reached this list through a word collision (e.g. "scheduling" cron jobs or thermostats for a meeting-booking product). Still list it, flagged, so it can be counted.
 
-Leave out items that express no problem. Up to 12 problems. Return ONLY JSON: {"clusters": [{"label","quoteIds","who","fit":{"score","why","cardLine"},"notFound","cheapestTest","offTopic"}]}
+Leave out items that express no problem: praise ("what I like most\u2026", "easy to use") is not a problem, and a product's strength is not a gap. Up to 12 problems. Return ONLY JSON: {"clusters": [{"label","quoteIds","who","fit":{"score","why","cardLine"},"notFound","cheapestTest","offTopic"}]}
 
 PRODUCT CARD:
 ${cardText(card)}
@@ -3291,7 +3291,7 @@ var HTTP_SOURCES = ["hn", "stackexchange", "github", "reddit", "appstore", "sugg
 var CHROME_SOURCES = ["g2", "capterra", "trustpilot", "producthunt"];
 var SOURCES = [...HTTP_SOURCES, ...CHROME_SOURCES];
 var isSource = (s) => SOURCES.includes(s);
-var FAILED_STATUSES = ["blocked", "error"];
+var FAILED_STATUSES = ["blocked", "selector_miss", "error"];
 var MIN_EVIDENCE = 5;
 function evidenceId(source, url, text) {
   return createHash("sha1").update(`${source}|${url}|${text.replace(/\s+/g, " ").trim().toLowerCase()}`).digest("hex").slice(0, 12);
@@ -3631,8 +3631,8 @@ async function collectSuggest(o) {
 // src/gtm/gaps/collectors/index.ts
 var QUERY_BUDGET = { hn: 20, stackexchange: 24, github: 8, reddit: 12, appstore: 12, suggest: 36 };
 var ITEM_CAP = { suggest: 40 };
-function pickSources(requested, cfg) {
-  const list = requested?.length ? requested : cfg?.gtm.gaps.sources.length ? cfg.gtm.gaps.sources : [...HTTP_SOURCES];
+function pickSources(requested, cfg, opts = {}) {
+  const list = requested?.length ? requested : cfg?.gtm.gaps.sources.length ? cfg.gtm.gaps.sources : [...HTTP_SOURCES, ...opts.chrome && cfg ? CHROME_SOURCES : []];
   const bad = list.filter((s) => !isSource(s));
   if (bad.length) throw new Error(`Unknown source(s): ${bad.join(", ")}. Known: ${[...HTTP_SOURCES, "g2", "capterra", "trustpilot", "producthunt"].join(", ")}`);
   return list;
@@ -3739,11 +3739,13 @@ function evidenceCounts(db) {
 }
 
 // src/gtm/gaps/index.ts
-function gapsBudget(sources, chromePages = 0) {
+function gapsBudget(sources, rivals = 3) {
   const http = sources.filter((s) => HTTP_SOURCES.includes(s)).length;
+  const chromeSites = sources.filter((s) => !HTTP_SOURCES.includes(s)).length;
   const requests = http * 20;
-  const seconds = requests * 1 + chromePages * 15 + 60;
-  return { requests, seconds };
+  const chromePages = chromeSites * Math.max(1, rivals) * 2;
+  const seconds = requests * 1 + chromePages * 8 + 90;
+  return { requests, chromePages, seconds };
 }
 async function findGaps(url, o = {}) {
   const say = o.onProgress ?? (() => {
@@ -3758,7 +3760,8 @@ async function findGaps(url, o = {}) {
   say(`seeds: ${seeds.jobs.length} jobs, ${seeds.rivals.length} rivals, ${seeds.phrases.length} phrases`);
   const collected = await collectAll(seeds, o.cfg, { sources: o.sources, maxPerSource: o.maxPerSource, onProgress: say, ...o.collect });
   if (o.chrome) {
-    const extra = await o.chrome(seeds);
+    const redditBlocked = collected.results.some((r) => r.source === "reddit" && r.status === "blocked");
+    const extra = await o.chrome(seeds, redditBlocked);
     collected.results.push(...extra.results);
     const seen = new Set(collected.items.map((i) => i.id));
     for (const it of extra.items) if (!seen.has(it.id)) collected.items.push(it);
@@ -3774,9 +3777,316 @@ async function findGaps(url, o = {}) {
   return { ...base, gaps, fabricatedQuotes: out.fabricatedQuotes, rejectedClusters: out.rejectedClusters, offTopicClusters: out.offTopicClusters };
 }
 
-// src/gtm/gaps/report.ts
+// src/gtm/gaps/collectors/review-sites.ts
 import fs9 from "fs";
 import path10 from "path";
+import { fileURLToPath as fileURLToPath2 } from "url";
+
+// src/gtm/gaps/collectors/review-selectors.json
+var review_selectors_default = {
+  _comment: "Review sites read through the GetFound Chrome profile. Each field is a list tried in order; an entry 'css@attr' reads an attribute, '@attr' reads it from the review container itself. Override per site/field in ~/.getfound/review-selectors.json. Sites redesign: edit here and send a PR.",
+  g2: {
+    productUrl: ["https://www.g2.com/products/{slug}/reviews?filters%5Bnps_score%5D%5B%5D=1&filters%5Bnps_score%5D%5B%5D=2&filters%5Bnps_score%5D%5B%5D=3"],
+    searchUrl: ["https://www.g2.com/search?query={q}"],
+    productLink: ["a[href*='/products/'][href$='/reviews']", "a[href*='/products/']"],
+    review: ["div[itemprop='review']", "[data-testid='review']", "div.paper.paper--white.paper--box", "article"],
+    text: ["div[itemprop='reviewBody']", "[itemprop='reviewBody']", "div.formatted-text", "p"],
+    title: ["[itemprop='name']", "h3", "div.m-0.l2"],
+    rating: ["meta[itemprop='ratingValue']@content", "div.stars@class", "[class*='stars-']@class"],
+    date: ["meta[itemprop='datePublished']@content", "time@datetime", "time"],
+    author: ["[itemprop='author'] [itemprop='name']", "[itemprop='author']", "a.link--header-color"],
+    next: ["a[rel='next']", "a.pagination__named-link[href*='page=']"],
+    loginWall: ["#challenge-form", "iframe[src*='captcha']", "form[action*='login']"]
+  },
+  capterra: {
+    productUrl: [],
+    searchUrl: ["https://www.capterra.com/search/?query={q}"],
+    productLink: ["a[href^='/p/'][href*='/reviews']", "a[href^='/p/']"],
+    review: ["div[data-testid='review-card']", "div.review-card", "div[id^='review-']", "article"],
+    text: ["p[data-testid='review-pros']", "div[data-testid='review-cons']", "p.review-text", "p"],
+    title: ["h3", "h4", "[data-testid='review-title']"],
+    rating: ["[data-testid='rating']@aria-label", "span.star-rating-component@aria-label", "div[aria-label*='star']@aria-label"],
+    date: ["time@datetime", "span.date", "[data-testid='review-date']"],
+    author: ["[data-testid='reviewer-name']", "span.reviewer-name", "div.reviewer-name"],
+    next: ["a[aria-label='Next page']", "a[rel='next']"],
+    loginWall: ["#px-captcha", "iframe[src*='captcha']", "#challenge-form"]
+  },
+  trustpilot: {
+    productUrl: ["https://www.trustpilot.com/review/{domain}?stars=1&stars=2&stars=3"],
+    searchUrl: ["https://www.trustpilot.com/search?query={q}"],
+    productLink: ["a[href^='/review/']"],
+    review: ["article[data-service-review-card-paper]", "article"],
+    text: ["p[data-service-review-text-typography]", "p"],
+    title: ["h2[data-service-review-title-typography]", "h2"],
+    rating: ["div[data-service-review-rating]@data-service-review-rating", "img[alt*='Rated']@alt"],
+    date: ["time@datetime", "time"],
+    author: ["span[data-consumer-name-typography]", "a[name='consumer-profile'] span"],
+    next: ["a[name='pagination-button-next']", "a[rel='next']"],
+    loginWall: ["#challenge-form", "iframe[src*='captcha']"]
+  },
+  producthunt: {
+    productUrl: ["https://www.producthunt.com/products/{slug}/reviews"],
+    searchUrl: ["https://www.producthunt.com/search?q={q}"],
+    productLink: ["a[href^='/products/']"],
+    review: ["[data-test^='review-']", "div[class*='review']", "article"],
+    text: ["[data-test='review-body']", "div[class*='body']", "p"],
+    title: ["h3", "h4"],
+    rating: ["[data-test='star-rating']@aria-label", "[aria-label*='star']@aria-label"],
+    date: ["time@datetime", "time"],
+    author: ["a[href^='/@']", "[data-test='user-name']"],
+    next: ["button:has-text('Show more')", "a[rel='next']"],
+    loginWall: ["#challenge-form", "iframe[src*='captcha']"]
+  },
+  reddit: {
+    productUrl: [],
+    searchUrl: ["https://www.reddit.com/search/?q={q}&sort=relevance&t=year"],
+    productLink: [],
+    review: ["shreddit-post", "article"],
+    text: ["@post-title", "[slot='title']", "a[slot='full-post-link']", "h3"],
+    title: ["@subreddit-prefixed-name", "a[data-testid='subreddit-name']"],
+    rating: [],
+    date: ["@created-timestamp", "time@datetime"],
+    author: ["@author", "a[href^='/user/']"],
+    link: ["@permalink", "a[slot='full-post-link']@href"],
+    next: [],
+    loginWall: ["#challenge-form", "iframe[src*='captcha']", "shreddit-async-loader[bundlename*='login']"]
+  }
+};
+
+// src/gtm/gaps/collectors/review-sites.ts
+var reviewSelectorsOverrideFile = () => path10.join(homeDir(), "review-selectors.json");
+var reviewSelectorsFile = () => fileURLToPath2(new URL("./review-selectors.json", import.meta.url));
+var cached2 = null;
+function loadReviewSelectors() {
+  if (cached2) return cached2;
+  const base = review_selectors_default;
+  const file = reviewSelectorsOverrideFile();
+  let map = base, overridden = [];
+  if (fs9.existsSync(file)) {
+    try {
+      const o = JSON.parse(fs9.readFileSync(file, "utf8"));
+      map = mergeSelectors(base, o);
+      overridden = Object.keys(o).filter((k) => !k.startsWith("_"));
+    } catch (err) {
+      console.warn(`! ignoring ${file}: ${err.message.split("\n")[0]}`);
+      debug("gaps", `malformed override ${file}`, err);
+    }
+  }
+  cached2 = { map, overridden };
+  return cached2;
+}
+var slugFor = (name) => name.toLowerCase().replace(/&/g, "and").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+var domainFor = (name, cfg) => cfg?.competitors.find((c) => c.name.toLowerCase() === name.toLowerCase())?.domains[0]?.replace(/^www\./, "") || `${slugFor(name).replace(/-/g, "")}.com`;
+function parseRating(s) {
+  if (!s) return void 0;
+  const g2 = /stars-(\d+)/.exec(s);
+  if (g2) return Number(g2[1]) / 2;
+  const m = /(\d+(?:[.,]\d+)?)\s*(?:out of|\/|stars?|★)/i.exec(s) ?? /^\s*(\d(?:[.,]\d)?)\s*$/.exec(s);
+  if (!m) return void 0;
+  const n = Number(m[1].replace(",", "."));
+  return Number.isFinite(n) && n >= 0 && n <= 5 ? n : void 0;
+}
+var WALL_TITLE = /access denied|just a moment|attention required|verify you are human|are you a human|security check|captcha|blocked/i;
+var WALL_URL = /captcha|challenge|\/login\b|\/signin\b|\/sorry\//i;
+function looksBlocked(url, title, bodyText) {
+  return WALL_URL.test(url) || WALL_TITLE.test(title) || /verify you are human|enable javascript and cookies to continue|request blocked|access denied/i.test(bodyText.slice(0, 4e3));
+}
+var COMPLAINT = /\b(dislike|hate|frustrat|annoy|bug|broken|can'?t|cannot|couldn'?t|doesn'?t|don'?t|didn'?t|won'?t|not work|stopped|expensive|overpriced|pricey|support|cancel|refund|missing|lack|wish|unfortunately|worst|terrible|awful|poor|slow|crash|fail|issue|problem|disappoint|confusing|difficult|hard to|impossible|glitch|downgrade|limited|limitation|no way to|never)\b/i;
+var hasComplaint = (text) => COMPLAINT.test(text);
+function toEvidence(raw, site, pageUrl, rival, seed, rivals) {
+  const text = clip(`${raw.title ? raw.title + ". " : ""}${raw.text}`);
+  if (text.length < 40) return null;
+  const rating = parseRating(raw.rating);
+  if (rating !== void 0 && rating > 3) return null;
+  if (rating === void 0 && site !== "reddit" && !hasComplaint(text)) return null;
+  const url = raw.link ? new URL(raw.link, pageUrl).toString() : pageUrl;
+  return { id: evidenceId(site, site === "reddit" ? url : "", text), source: site, url, author: raw.author?.trim() || void 0, date: isoDate(raw.date), text, title: rival && site !== "reddit" ? `${rival} review${rating !== void 0 ? `, ${rating}\u2605` : ""}` : raw.title?.trim() || void 0, weight: rating, rival: rival ?? rivalIn(text, rivals), seed };
+}
+async function extractReviews(page, sel) {
+  return page.evaluate(
+    ({ sel: sel2 }) => {
+      const doc = globalThis.document;
+      const read = (root, specs) => {
+        for (const spec of specs) {
+          if (spec.startsWith("@")) {
+            const v2 = root.getAttribute(spec.slice(1));
+            if (v2) return v2;
+            continue;
+          }
+          const [css, attr] = spec.split("@");
+          const el = root.querySelector(css);
+          if (!el) continue;
+          const v = attr ? el.getAttribute(attr) : el.textContent;
+          if (v && String(v).trim()) return String(v).trim();
+        }
+        return void 0;
+      };
+      let nodes = [];
+      for (const s of sel2.review) {
+        nodes = [...doc.querySelectorAll(s)];
+        if (nodes.length) break;
+      }
+      const reviews = nodes.map((n) => ({ text: read(n, sel2.text) ?? "", title: read(n, sel2.title), rating: read(n, sel2.rating), date: read(n, sel2.date), author: read(n, sel2.author), link: sel2.link ? read(n, sel2.link) : void 0 })).filter((r) => r.text);
+      return { matched: nodes.length > 0, reviews };
+    },
+    { sel }
+  );
+}
+async function pageState(page) {
+  return { url: page.url(), title: await page.title().catch(() => ""), body: await page.evaluate(() => globalThis.document.body?.innerText?.slice(0, 4e3) ?? "").catch(() => "") };
+}
+var sleep2 = (ms) => new Promise((r) => setTimeout(r, ms));
+var PACE_MS = [2500, 4500];
+var pace = () => sleep2(PACE_MS[0] + Math.random() * (PACE_MS[1] - PACE_MS[0]));
+async function visitWithChrome(page, sel, url) {
+  await page.goto(url, { waitUntil: "domcontentloaded", timeout: 45e3 });
+  await page.waitForLoadState("networkidle", { timeout: 15e3 }).catch(() => {
+  });
+  await sleep2(800);
+  const state = await pageState(page);
+  const extracted = await extractReviews(page, sel).catch(() => ({ matched: false, reviews: [] }));
+  const productLinks = sel.productLink.length ? await page.evaluate((sels) => {
+    const doc = globalThis.document;
+    for (const s of sels) {
+      const a = [...doc.querySelectorAll(s)].map((x) => x.href).filter(Boolean);
+      if (a.length) return a.slice(0, 5);
+    }
+    return [];
+  }, sel.productLink).catch(() => []) : [];
+  const next = sel.next.length ? await page.evaluate((sels) => {
+    const doc = globalThis.document;
+    for (const s of sels) {
+      const a = doc.querySelector(s);
+      if (a?.href) return a.href;
+    }
+    return void 0;
+  }, sel.next).catch(() => void 0) : void 0;
+  return { state, extracted, productLinks, next };
+}
+async function readSite(site, seeds, cfg, sel, visit, o) {
+  const items = [];
+  const seen = /* @__PURE__ */ new Set();
+  let queries = 0, blocked = 0, misses = 0, pagesOk = 0, unrated = 0, undated = 0, total = 0;
+  const errors = [];
+  const targets = [];
+  if (site === "reddit") for (const q2 of [...seeds.questions.slice(0, 6), ...seeds.phrases.slice(0, 6)]) targets.push({ seed: q2, startUrl: sel.searchUrl[0].replace("{q}", encodeURIComponent(q2)) });
+  else
+    for (const r of seeds.rivals) {
+      const direct = sel.productUrl[0]?.replace("{slug}", slugFor(r)).replace("{domain}", domainFor(r, cfg));
+      targets.push({ rival: r, seed: r, startUrl: direct || sel.searchUrl[0].replace("{q}", encodeURIComponent(r)) });
+    }
+  if (!targets.length) return { source: site, status: "empty", items, queries, note: "no rivals known (add competitors to the config or let the product card name them)" };
+  for (const t of targets) {
+    if (items.length >= o.maxItems) break;
+    let url = t.startUrl;
+    let triedSearch = !sel.productUrl.length;
+    let followed = false;
+    for (let p = 0; url && p < o.maxPages; p++) {
+      o.onProgress?.(`${site}: ${t.rival ?? t.seed} page ${p + 1}`);
+      let v;
+      try {
+        v = await visit(url);
+      } catch (e) {
+        errors.push(`${e.message.split("\n")[0]}`);
+        break;
+      }
+      queries++;
+      if (looksBlocked(v.state.url, v.state.title, v.state.body)) {
+        blocked++;
+        break;
+      }
+      if (!v.extracted.matched) {
+        if (v.productLinks.length && !followed) {
+          followed = true;
+          url = v.productLinks[0];
+          p--;
+          continue;
+        }
+        if (!triedSearch && sel.searchUrl[0] && t.rival) {
+          triedSearch = true;
+          url = sel.searchUrl[0].replace("{q}", encodeURIComponent(t.rival));
+          p--;
+          continue;
+        }
+        misses++;
+        break;
+      }
+      pagesOk++;
+      for (const raw of v.extracted.reviews) {
+        if (raw.rating === void 0) unrated++;
+        if (raw.date === void 0) undated++;
+        total++;
+        const e = toEvidence(raw, site, v.state.url, t.rival, t.seed, seeds.rivals);
+        if (!e || seen.has(e.id)) continue;
+        seen.add(e.id);
+        items.push(e);
+      }
+      url = v.next;
+    }
+  }
+  let status = items.length ? "ok" : "empty";
+  let note;
+  if (!items.length) {
+    if (blocked && blocked >= Math.ceil(queries / 2)) status = "blocked", note = `login wall or captcha on ${blocked} of ${queries} pages (open the GetFound Chrome profile and pass it once)`;
+    else if (misses && !pagesOk) status = "selector_miss", note = `pages loaded but no review container matched; update ${path10.basename(reviewSelectorsFile())} (override: ${reviewSelectorsOverrideFile()})`;
+    else if (errors.length && errors.length >= queries) status = "error", note = errors[0];
+    else note = "no 1\u20133 star reviews found";
+  } else {
+    const parts = [];
+    if (blocked) parts.push(`${blocked} pages blocked`);
+    if (misses) parts.push(`${misses} pages without review containers`);
+    if (total && unrated === total) parts.push("star ratings unreadable (kept complaints only)");
+    if (total && undated === total) parts.push("dates unreadable");
+    if (parts.length) note = parts.join(", ");
+  }
+  return { source: site, status, items, queries, note };
+}
+async function collectReviews(seeds, cfg, o = {}) {
+  const sites = o.sites ?? [...CHROME_SOURCES];
+  const { map, overridden } = loadReviewSelectors();
+  const results = [];
+  const items = [];
+  const seen = /* @__PURE__ */ new Set();
+  const chrome = o.visit ? null : await openChrome(cfg);
+  const page = chrome ? await chrome.context.newPage() : null;
+  try {
+    for (const site of sites) {
+      const sel = map[site];
+      if (!sel) {
+        results.push({ source: site, status: "error", items: [], queries: 0, note: "no selectors for this site" });
+        continue;
+      }
+      const visit = o.visit ?? (async (url) => {
+        const v = await visitWithChrome(page, sel, url);
+        await pace();
+        return v;
+      });
+      let r;
+      try {
+        r = await readSite(site, seeds, cfg, sel, visit, { maxPages: o.maxPages ?? 2, maxItems: o.maxItems ?? 80, onProgress: o.onProgress });
+      } catch (e) {
+        r = { source: site, status: "error", items: [], queries: 0, note: `${e.name}: ${e.message}`.slice(0, 300) };
+      }
+      if (overridden.includes(site)) r.note = `${r.note ? r.note + "; " : ""}selectors overridden`;
+      for (const it of r.items) {
+        if (seen.has(it.id)) continue;
+        seen.add(it.id);
+        items.push(it);
+      }
+      results.push(r);
+      o.onProgress?.(`${site}: ${r.status}${r.items.length ? `, ${r.items.length} items` : ""}${r.note ? ` (${r.note})` : ""}`);
+    }
+  } finally {
+    await page?.close().catch(() => {
+    });
+    await chrome?.close();
+  }
+  return { results, items };
+}
+
+// src/gtm/gaps/report.ts
+import fs10 from "fs";
+import path11 from "path";
 var pct2 = (x) => `${Math.round(x * 100)}%`;
 var q = (s) => s.replace(/\|/g, "\\|").replace(/\n/g, " ");
 var short = (s, n) => s.length > n ? s.slice(0, n - 1) + "\u2026" : s;
@@ -3858,25 +4168,25 @@ Searched for: ${r.seeds.phrases.slice(0, 12).map((p) => `"${p}"`).join(", ")}${r
   return L.join("\n");
 }
 function gapsPaths(root, host, date) {
-  const dir = path10.join(dataDir(root), "reports");
-  return { md: path10.join(dir, `gaps-${host}-${date}.md`), json: path10.join(dir, `gaps-${host}-${date}.json`) };
+  const dir = path11.join(dataDir(root), "reports");
+  return { md: path11.join(dir, `gaps-${host}-${date}.md`), json: path11.join(dir, `gaps-${host}-${date}.json`) };
 }
 function writeGaps(r, root) {
   const host = new URL(r.url).host.replace(/^www\./, "");
   const p = gapsPaths(root, host, r.date);
-  fs9.mkdirSync(path10.dirname(p.md), { recursive: true });
+  fs10.mkdirSync(path11.dirname(p.md), { recursive: true });
   const markdown = renderGaps(r);
-  fs9.writeFileSync(p.md, markdown + "\n");
-  fs9.writeFileSync(p.json, JSON.stringify(r, null, 2));
+  fs10.writeFileSync(p.md, markdown + "\n");
+  fs10.writeFileSync(p.json, JSON.stringify(r, null, 2));
   return { ...p, markdown };
 }
 function readLastGaps(root, host) {
-  const dir = path10.join(dataDir(root), "reports");
-  if (!fs9.existsSync(dir)) return null;
-  const files = fs9.readdirSync(dir).filter((f) => /^gaps-.*\.json$/.test(f) && (!host || f.includes(`-${host}-`))).sort().reverse();
+  const dir = path11.join(dataDir(root), "reports");
+  if (!fs10.existsSync(dir)) return null;
+  const files = fs10.readdirSync(dir).filter((f) => /^gaps-.*\.json$/.test(f) && (!host || f.includes(`-${host}-`))).sort().reverse();
   if (!files.length) return null;
-  const p = path10.join(dir, files[0]);
-  return { result: JSON.parse(fs9.readFileSync(p, "utf8")), path: p };
+  const p = path11.join(dir, files[0]);
+  return { result: JSON.parse(fs10.readFileSync(p, "utf8")), path: p };
 }
 
 // src/report/format.ts
@@ -4173,8 +4483,8 @@ function renderDiagnosis(d2, cfg) {
 }
 
 // src/report/recommend.ts
-import fs10 from "fs";
-import path11 from "path";
+import fs11 from "fs";
+import path12 from "path";
 async function recommend(db, cfg, opts = {}) {
   const from = opts.since ?? daysAgoET(13);
   const s = buildSummary(db, cfg, { from, to: todayET() });
@@ -4207,10 +4517,10 @@ ${md.trim()}
 `;
   let p;
   if (opts.write !== false) {
-    const dir = path11.join(dataDir(), "briefs");
-    fs10.mkdirSync(dir, { recursive: true });
-    p = path11.join(dir, `${todayET()}.md`);
-    fs10.writeFileSync(p, out, "utf8");
+    const dir = path12.join(dataDir(), "briefs");
+    fs11.mkdirSync(dir, { recursive: true });
+    p = path12.join(dir, `${todayET()}.md`);
+    fs11.writeFileSync(p, out, "utf8");
   }
   return { markdown: out, path: p };
 }
@@ -4295,7 +4605,7 @@ async function siteAudit(siteUrl, opts = {}) {
     const canon = r.status === 200 ? parsePage(r.body.slice(0, 2e5), u).canonical : "";
     return { p: safeUrl(u).pathname, s: r.status, canon };
   });
-  const path12 = (h) => (safeUrl(h, O)?.pathname ?? "").replace(/\/$/, "");
+  const path13 = (h) => (safeUrl(h, O)?.pathname ?? "").replace(/\/$/, "");
   const tallyL = (f) => {
     const l = light.filter(f);
     return { n: l.length, examples: l.slice(0, 6).map((z5) => z5.p) };
@@ -4335,7 +4645,7 @@ async function siteAudit(siteUrl, opts = {}) {
     redirects: names2((z5) => !!z5.end && z5.end !== z5.path),
     noindex: names2((z5) => z5.noindex),
     noCanonical: names2((z5) => ok(z5) && !z5.canonical),
-    canonicalElsewhere: names2((z5) => ok(z5) && !!z5.canonical && path12(z5.canonical) !== z5.path.replace(/\/$/, "")),
+    canonicalElsewhere: names2((z5) => ok(z5) && !!z5.canonical && path13(z5.canonical) !== z5.path.replace(/\/$/, "")),
     noTitle: names2((z5) => ok(z5) && !z5.title),
     noDescription: names2((z5) => ok(z5) && !z5.description),
     h1NotOne: names2((z5) => ok(z5) && z5.h1 !== 1),
@@ -4371,8 +4681,8 @@ async function siteAudit(siteUrl, opts = {}) {
     wholeSitemap: {
       checked: light.length,
       notOk: tallyL((z5) => z5.s !== 200),
-      canonicalIsHome: tallyL((z5) => z5.s === 200 && !!z5.canon && !path12(z5.canon) && !!path12(z5.p)),
-      canonicalOtherPage: tallyL((z5) => z5.s === 200 && !!z5.canon && !!path12(z5.canon) && path12(z5.canon) !== path12(z5.p))
+      canonicalIsHome: tallyL((z5) => z5.s === 200 && !!z5.canon && !path13(z5.canon) && !!path13(z5.p)),
+      canonicalOtherPage: tallyL((z5) => z5.s === 200 && !!z5.canon && !!path13(z5.canon) && path13(z5.canon) !== path13(z5.p))
     },
     sampled: pages.length,
     problems,
@@ -4890,6 +5200,7 @@ export {
   clip,
   clusterEvidence,
   collectAll,
+  collectReviews,
   collectWeekly,
   configExists,
   configPath,
@@ -4908,6 +5219,7 @@ export {
   deskSetStatus,
   deskUpdate,
   diagnose,
+  domainFor,
   domainOf,
   engineMatrix,
   ensureLessonsInclude,
@@ -4938,8 +5250,10 @@ export {
   llmAvailable,
   loadClaims,
   loadConfig,
+  loadReviewSelectors,
   loadRuns,
   loadSelectors,
+  looksBlocked,
   mde,
   mean,
   mergeClusters,
@@ -4957,6 +5271,7 @@ export {
   parsePage,
   parsePromptsCsv,
   parseQuestionsCsv,
+  parseRating,
   parseSearchConsoleCsv,
   pct,
   pickSources,
@@ -4972,6 +5287,7 @@ export {
   rankQuestions,
   readLastGaps,
   readRunRecords,
+  readSite,
   reanalyzeAll,
   recommend,
   relevant,
@@ -5007,6 +5323,7 @@ export {
   shareOfVoice,
   sinceToDate,
   siteAudit,
+  slugFor,
   sovObs,
   sparkline,
   start,
@@ -5014,6 +5331,7 @@ export {
   storeExecution,
   stripHtml,
   toCsv,
+  toEvidence,
   todayET,
   topFixes,
   trackedBrands,

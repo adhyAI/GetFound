@@ -17,7 +17,8 @@ import { ensureLessonsInclude, exportLessons } from "../report/weekly.js";
 import { findGaps, gapsBudget } from "./gaps/index.js";
 import { pickSources } from "./gaps/collectors/index.js";
 import { writeGaps } from "./gaps/report.js";
-import { FAILED_STATUSES } from "./gaps/types.js";
+import { CHROME_SOURCES, FAILED_STATUSES, type Seeds } from "./gaps/types.js";
+import { collectReviews, type ReviewSite } from "./gaps/collectors/review-sites.js";
 
 const kv = (pairs: string[] | undefined): Record<string, unknown> => Object.fromEntries((pairs ?? []).map((p) => { const i = p.indexOf("="); if (i < 1) throw new Error(`--set expects key=value, got "${p}"`); const v = p.slice(i + 1); return [p.slice(0, i), /^-?\d+(\.\d+)?$/.test(v) ? Number(v) : v]; }));
 const parseData = (o: { json?: string; set?: string[] }) => ({ ...(o.json ? JSON.parse(o.json) : {}), ...kv(o.set) });
@@ -37,10 +38,14 @@ export function registerGtmCommands(program: Command): void {
     .action(async (url: string, o) => {
       const u = /^https?:\/\//i.test(url) ? url : `https://${url}`;
       const cfg = configExists() ? loadConfig() : undefined;
-      const sources = pickSources(o.sources ? String(o.sources).split(",").map((s: string) => s.trim()).filter(Boolean) : undefined, cfg);
-      const b = gapsBudget(sources);
-      process.stderr.write(pc.dim(`  about ${b.requests} requests to public APIs, roughly ${Math.max(1, Math.round(b.seconds / 60))} min including Claude${cfg ? "" : "; no getfound.config.yaml here, so evidence is not stored and no competitors are known"}\n`));
-      const r = await findGaps(u, { cfg, db: cfg ? openDb() : undefined, sources, maxPerSource: Number(o.max), onProgress: (m) => process.stderr.write(pc.dim(`  ${m}\n`)) });
+      const sources = pickSources(o.sources ? String(o.sources).split(",").map((s: string) => s.trim()).filter(Boolean) : undefined, cfg, { chrome: o.chrome !== false });
+      const chromeSites = sources.filter((x) => (CHROME_SOURCES as readonly string[]).includes(x)) as ReviewSite[];
+      if (chromeSites.length && !cfg) throw new Error(`Review sites (${chromeSites.join(", ")}) are read through the GetFound Chrome profile, which needs a getfound.config.yaml. Run \`getfound init\` first or pass --no-chrome.`);
+      const b = gapsBudget(sources, cfg?.competitors.length || 3);
+      process.stderr.write(pc.dim(`  about ${b.requests} requests to public APIs${b.chromePages ? ` and ${b.chromePages} review pages through Chrome` : ""}, roughly ${Math.max(1, Math.round(b.seconds / 60))} min including Claude${cfg ? "" : "; no getfound.config.yaml here, so evidence is not stored and no competitors are known"}\n`));
+      const say = (m: string) => process.stderr.write(pc.dim(`  ${m}\n`));
+      const chrome = chromeSites.length && cfg ? async (seeds: Seeds, redditBlocked: boolean) => collectReviews(seeds, cfg, { sites: redditBlocked ? [...chromeSites, "reddit"] : chromeSites, onProgress: say }) : undefined;
+      const r = await findGaps(u, { cfg, db: cfg ? openDb() : undefined, sources, maxPerSource: Number(o.max), chrome, onProgress: say });
       if (o.json) console.log(JSON.stringify(r, null, 2));
       if (cfg) {
         const w = writeGaps(r);

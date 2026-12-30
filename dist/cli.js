@@ -439,9 +439,9 @@ function safeUrl(u, base) {
     return null;
   }
 }
-function matchRule(rule, path14) {
+function matchRule(rule, path15) {
   const esc = rule.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*");
-  return new RegExp("^" + esc.replace(/\\\$$/, "$")).test(path14);
+  return new RegExp("^" + esc.replace(/\\\$$/, "$")).test(path15);
 }
 async function mapLimit(items, limit, fn) {
   const out = new Array(items.length);
@@ -488,7 +488,7 @@ var init_html = __esm({
           } else lastWasAgent = false;
         }
       }
-      canFetch(agent, path14) {
+      canFetch(agent, path15) {
         const a = agent.toLowerCase();
         let group = this.groups.filter((g) => g.agents.some((n) => n !== "*" && a.includes(n))).sort((x, y) => Math.max(...y.agents.map((s) => s.length)) - Math.max(...x.agents.map((s) => s.length)))[0];
         if (!group) group = this.groups.find((g) => g.agents.includes("*"));
@@ -496,7 +496,7 @@ var init_html = __esm({
         let best = null;
         for (const r of group.rules) {
           if (!r.path) continue;
-          if (matchRule(r.path, path14) && (!best || r.path.length > best.path.length || r.path.length === best.path.length && r.allow)) best = r;
+          if (matchRule(r.path, path15) && (!best || r.path.length > best.path.length || r.path.length === best.path.length && r.allow)) best = r;
         }
         return best ? best.allow : true;
       }
@@ -560,7 +560,7 @@ var init_types = __esm({
     CHROME_SOURCES = ["g2", "capterra", "trustpilot", "producthunt"];
     SOURCES = [...HTTP_SOURCES, ...CHROME_SOURCES];
     isSource = (s) => SOURCES.includes(s);
-    FAILED_STATUSES = ["blocked", "error"];
+    FAILED_STATUSES = ["blocked", "selector_miss", "error"];
     MIN_EVIDENCE = 5;
     STOP = new Set("a an the and or of to for with without in on at by from into my me our your their his her its is are be been was were do does did how what which who when where why can could should would will i we you they it this that these those there here than then so as if not no any all some more most much many very just like get got make made need want let people someone something anything every each one two also about over under up down out off tool tools software app apps platform service solution system use using used way best free online new good better".split(" "));
   }
@@ -921,8 +921,8 @@ var init_suggest = __esm({
 });
 
 // src/gtm/gaps/collectors/index.ts
-function pickSources(requested, cfg) {
-  const list = requested?.length ? requested : cfg?.gtm.gaps.sources.length ? cfg.gtm.gaps.sources : [...HTTP_SOURCES];
+function pickSources(requested, cfg, opts = {}) {
+  const list = requested?.length ? requested : cfg?.gtm.gaps.sources.length ? cfg.gtm.gaps.sources : [...HTTP_SOURCES, ...opts.chrome && cfg ? CHROME_SOURCES : []];
   const bad = list.filter((s) => !isSource(s));
   if (bad.length) throw new Error(`Unknown source(s): ${bad.join(", ")}. Known: ${[...HTTP_SOURCES, "g2", "capterra", "trustpilot", "producthunt"].join(", ")}`);
   return list;
@@ -1147,10 +1147,10 @@ var init_render = __esm({
 // src/cli.ts
 init_schema();
 init_load();
-import fs12 from "fs";
+import fs13 from "fs";
 import os4 from "os";
-import path13 from "path";
-import { fileURLToPath as fileURLToPath2 } from "url";
+import path14 from "path";
+import { fileURLToPath as fileURLToPath3 } from "url";
 import { createInterface } from "readline/promises";
 import { Command } from "commander";
 import pc3 from "picocolors";
@@ -2955,7 +2955,7 @@ async function siteAudit(siteUrl, opts = {}) {
     const canon = r.status === 200 ? parsePage(r.body.slice(0, 2e5), u).canonical : "";
     return { p: safeUrl(u).pathname, s: r.status, canon };
   });
-  const path14 = (h) => (safeUrl(h, O)?.pathname ?? "").replace(/\/$/, "");
+  const path15 = (h) => (safeUrl(h, O)?.pathname ?? "").replace(/\/$/, "");
   const tallyL = (f) => {
     const l = light.filter(f);
     return { n: l.length, examples: l.slice(0, 6).map((z5) => z5.p) };
@@ -2995,7 +2995,7 @@ async function siteAudit(siteUrl, opts = {}) {
     redirects: names2((z5) => !!z5.end && z5.end !== z5.path),
     noindex: names2((z5) => z5.noindex),
     noCanonical: names2((z5) => ok(z5) && !z5.canonical),
-    canonicalElsewhere: names2((z5) => ok(z5) && !!z5.canonical && path14(z5.canonical) !== z5.path.replace(/\/$/, "")),
+    canonicalElsewhere: names2((z5) => ok(z5) && !!z5.canonical && path15(z5.canonical) !== z5.path.replace(/\/$/, "")),
     noTitle: names2((z5) => ok(z5) && !z5.title),
     noDescription: names2((z5) => ok(z5) && !z5.description),
     h1NotOne: names2((z5) => ok(z5) && z5.h1 !== 1),
@@ -3031,8 +3031,8 @@ async function siteAudit(siteUrl, opts = {}) {
     wholeSitemap: {
       checked: light.length,
       notOk: tallyL((z5) => z5.s !== 200),
-      canonicalIsHome: tallyL((z5) => z5.s === 200 && !!z5.canon && !path14(z5.canon) && !!path14(z5.p)),
-      canonicalOtherPage: tallyL((z5) => z5.s === 200 && !!z5.canon && !!path14(z5.canon) && path14(z5.canon) !== path14(z5.p))
+      canonicalIsHome: tallyL((z5) => z5.s === 200 && !!z5.canon && !path15(z5.canon) && !!path15(z5.p)),
+      canonicalOtherPage: tallyL((z5) => z5.s === 200 && !!z5.canon && !!path15(z5.canon) && path15(z5.canon) !== path15(z5.p))
     },
     sampled: pages.length,
     problems,
@@ -4348,19 +4348,19 @@ ${p.text}`).join("\n\n").slice(0, 4e4) || "(could not fetch the site \u2014 infe
 function slug(s) {
   return s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40);
 }
-function minimalConfig(brandName, domain, category) {
+function minimalConfig(brandName, domain, category, competitors = []) {
   return ConfigSchema.parse({
     category,
     brand: { name: brandName, aliases: [], domains: [domain] },
-    competitors: [],
+    competitors: competitors.map((name) => ({ name, aliases: [], domains: [] })),
     topics: [{ id: "core", name: `${category} \u2014 core`, attributes: [] }]
   });
 }
 
 // src/gtm/cli.ts
 init_load();
-import fs11 from "fs";
-import path12 from "path";
+import fs12 from "fs";
+import path13 from "path";
 import pc2 from "picocolors";
 
 // src/gtm/page-check.ts
@@ -4806,7 +4806,7 @@ Group the evidence into distinct PROBLEMS (not features, not sources). For each 
 - "cheapestTest": the smallest real-world check of this gap (one post in a named community, five conversations with a named role, one small ad)
 - "offTopic": true when the problem is unrelated to the product's category and reached this list through a word collision (e.g. "scheduling" cron jobs or thermostats for a meeting-booking product). Still list it, flagged, so it can be counted.
 
-Leave out items that express no problem. Up to 12 problems. Return ONLY JSON: {"clusters": [{"label","quoteIds","who","fit":{"score","why","cardLine"},"notFound","cheapestTest","offTopic"}]}
+Leave out items that express no problem: praise ("what I like most\u2026", "easy to use") is not a problem, and a product's strength is not a gap. Up to 12 problems. Return ONLY JSON: {"clusters": [{"label","quoteIds","who","fit":{"score","why","cardLine"},"notFound","cheapestTest","offTopic"}]}
 
 PRODUCT CARD:
 ${cardText(card)}
@@ -4955,11 +4955,13 @@ function storeEvidence(db2, runDate, items) {
 
 // src/gtm/gaps/index.ts
 init_types();
-function gapsBudget(sources, chromePages = 0) {
+function gapsBudget(sources, rivals = 3) {
   const http = sources.filter((s) => HTTP_SOURCES.includes(s)).length;
+  const chromeSites = sources.filter((s) => !HTTP_SOURCES.includes(s)).length;
   const requests = http * 20;
-  const seconds = requests * 1 + chromePages * 15 + 60;
-  return { requests, seconds };
+  const chromePages = chromeSites * Math.max(1, rivals) * 2;
+  const seconds = requests * 1 + chromePages * 8 + 90;
+  return { requests, chromePages, seconds };
 }
 async function findGaps(url, o = {}) {
   const say = o.onProgress ?? (() => {
@@ -4974,7 +4976,8 @@ async function findGaps(url, o = {}) {
   say(`seeds: ${seeds.jobs.length} jobs, ${seeds.rivals.length} rivals, ${seeds.phrases.length} phrases`);
   const collected = await collectAll(seeds, o.cfg, { sources: o.sources, maxPerSource: o.maxPerSource, onProgress: say, ...o.collect });
   if (o.chrome) {
-    const extra = await o.chrome(seeds);
+    const redditBlocked = collected.results.some((r) => r.source === "reddit" && r.status === "blocked");
+    const extra = await o.chrome(seeds, redditBlocked);
     collected.results.push(...extra.results);
     const seen = new Set(collected.items.map((i) => i.id));
     for (const it of extra.items) if (!seen.has(it.id)) collected.items.push(it);
@@ -4994,6 +4997,318 @@ async function findGaps(url, o = {}) {
 init_collectors();
 init_report();
 init_types();
+
+// src/gtm/gaps/collectors/review-sites.ts
+init_load();
+init_cdp();
+import fs11 from "fs";
+import path12 from "path";
+import { fileURLToPath as fileURLToPath2 } from "url";
+init_types();
+
+// src/gtm/gaps/collectors/review-selectors.json
+var review_selectors_default = {
+  _comment: "Review sites read through the GetFound Chrome profile. Each field is a list tried in order; an entry 'css@attr' reads an attribute, '@attr' reads it from the review container itself. Override per site/field in ~/.getfound/review-selectors.json. Sites redesign: edit here and send a PR.",
+  g2: {
+    productUrl: ["https://www.g2.com/products/{slug}/reviews?filters%5Bnps_score%5D%5B%5D=1&filters%5Bnps_score%5D%5B%5D=2&filters%5Bnps_score%5D%5B%5D=3"],
+    searchUrl: ["https://www.g2.com/search?query={q}"],
+    productLink: ["a[href*='/products/'][href$='/reviews']", "a[href*='/products/']"],
+    review: ["div[itemprop='review']", "[data-testid='review']", "div.paper.paper--white.paper--box", "article"],
+    text: ["div[itemprop='reviewBody']", "[itemprop='reviewBody']", "div.formatted-text", "p"],
+    title: ["[itemprop='name']", "h3", "div.m-0.l2"],
+    rating: ["meta[itemprop='ratingValue']@content", "div.stars@class", "[class*='stars-']@class"],
+    date: ["meta[itemprop='datePublished']@content", "time@datetime", "time"],
+    author: ["[itemprop='author'] [itemprop='name']", "[itemprop='author']", "a.link--header-color"],
+    next: ["a[rel='next']", "a.pagination__named-link[href*='page=']"],
+    loginWall: ["#challenge-form", "iframe[src*='captcha']", "form[action*='login']"]
+  },
+  capterra: {
+    productUrl: [],
+    searchUrl: ["https://www.capterra.com/search/?query={q}"],
+    productLink: ["a[href^='/p/'][href*='/reviews']", "a[href^='/p/']"],
+    review: ["div[data-testid='review-card']", "div.review-card", "div[id^='review-']", "article"],
+    text: ["p[data-testid='review-pros']", "div[data-testid='review-cons']", "p.review-text", "p"],
+    title: ["h3", "h4", "[data-testid='review-title']"],
+    rating: ["[data-testid='rating']@aria-label", "span.star-rating-component@aria-label", "div[aria-label*='star']@aria-label"],
+    date: ["time@datetime", "span.date", "[data-testid='review-date']"],
+    author: ["[data-testid='reviewer-name']", "span.reviewer-name", "div.reviewer-name"],
+    next: ["a[aria-label='Next page']", "a[rel='next']"],
+    loginWall: ["#px-captcha", "iframe[src*='captcha']", "#challenge-form"]
+  },
+  trustpilot: {
+    productUrl: ["https://www.trustpilot.com/review/{domain}?stars=1&stars=2&stars=3"],
+    searchUrl: ["https://www.trustpilot.com/search?query={q}"],
+    productLink: ["a[href^='/review/']"],
+    review: ["article[data-service-review-card-paper]", "article"],
+    text: ["p[data-service-review-text-typography]", "p"],
+    title: ["h2[data-service-review-title-typography]", "h2"],
+    rating: ["div[data-service-review-rating]@data-service-review-rating", "img[alt*='Rated']@alt"],
+    date: ["time@datetime", "time"],
+    author: ["span[data-consumer-name-typography]", "a[name='consumer-profile'] span"],
+    next: ["a[name='pagination-button-next']", "a[rel='next']"],
+    loginWall: ["#challenge-form", "iframe[src*='captcha']"]
+  },
+  producthunt: {
+    productUrl: ["https://www.producthunt.com/products/{slug}/reviews"],
+    searchUrl: ["https://www.producthunt.com/search?q={q}"],
+    productLink: ["a[href^='/products/']"],
+    review: ["[data-test^='review-']", "div[class*='review']", "article"],
+    text: ["[data-test='review-body']", "div[class*='body']", "p"],
+    title: ["h3", "h4"],
+    rating: ["[data-test='star-rating']@aria-label", "[aria-label*='star']@aria-label"],
+    date: ["time@datetime", "time"],
+    author: ["a[href^='/@']", "[data-test='user-name']"],
+    next: ["button:has-text('Show more')", "a[rel='next']"],
+    loginWall: ["#challenge-form", "iframe[src*='captcha']"]
+  },
+  reddit: {
+    productUrl: [],
+    searchUrl: ["https://www.reddit.com/search/?q={q}&sort=relevance&t=year"],
+    productLink: [],
+    review: ["shreddit-post", "article"],
+    text: ["@post-title", "[slot='title']", "a[slot='full-post-link']", "h3"],
+    title: ["@subreddit-prefixed-name", "a[data-testid='subreddit-name']"],
+    rating: [],
+    date: ["@created-timestamp", "time@datetime"],
+    author: ["@author", "a[href^='/user/']"],
+    link: ["@permalink", "a[slot='full-post-link']@href"],
+    next: [],
+    loginWall: ["#challenge-form", "iframe[src*='captcha']", "shreddit-async-loader[bundlename*='login']"]
+  }
+};
+
+// src/gtm/gaps/collectors/review-sites.ts
+var reviewSelectorsOverrideFile = () => path12.join(homeDir(), "review-selectors.json");
+var reviewSelectorsFile = () => fileURLToPath2(new URL("./review-selectors.json", import.meta.url));
+var cached2 = null;
+function loadReviewSelectors() {
+  if (cached2) return cached2;
+  const base = review_selectors_default;
+  const file = reviewSelectorsOverrideFile();
+  let map = base, overridden = [];
+  if (fs11.existsSync(file)) {
+    try {
+      const o = JSON.parse(fs11.readFileSync(file, "utf8"));
+      map = mergeSelectors(base, o);
+      overridden = Object.keys(o).filter((k) => !k.startsWith("_"));
+    } catch (err) {
+      console.warn(`! ignoring ${file}: ${err.message.split("\n")[0]}`);
+      debug("gaps", `malformed override ${file}`, err);
+    }
+  }
+  cached2 = { map, overridden };
+  return cached2;
+}
+var slugFor = (name) => name.toLowerCase().replace(/&/g, "and").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+var domainFor = (name, cfg) => cfg?.competitors.find((c) => c.name.toLowerCase() === name.toLowerCase())?.domains[0]?.replace(/^www\./, "") || `${slugFor(name).replace(/-/g, "")}.com`;
+function parseRating(s) {
+  if (!s) return void 0;
+  const g2 = /stars-(\d+)/.exec(s);
+  if (g2) return Number(g2[1]) / 2;
+  const m = /(\d+(?:[.,]\d+)?)\s*(?:out of|\/|stars?|★)/i.exec(s) ?? /^\s*(\d(?:[.,]\d)?)\s*$/.exec(s);
+  if (!m) return void 0;
+  const n = Number(m[1].replace(",", "."));
+  return Number.isFinite(n) && n >= 0 && n <= 5 ? n : void 0;
+}
+var WALL_TITLE = /access denied|just a moment|attention required|verify you are human|are you a human|security check|captcha|blocked/i;
+var WALL_URL = /captcha|challenge|\/login\b|\/signin\b|\/sorry\//i;
+function looksBlocked(url, title, bodyText) {
+  return WALL_URL.test(url) || WALL_TITLE.test(title) || /verify you are human|enable javascript and cookies to continue|request blocked|access denied/i.test(bodyText.slice(0, 4e3));
+}
+var COMPLAINT = /\b(dislike|hate|frustrat|annoy|bug|broken|can'?t|cannot|couldn'?t|doesn'?t|don'?t|didn'?t|won'?t|not work|stopped|expensive|overpriced|pricey|support|cancel|refund|missing|lack|wish|unfortunately|worst|terrible|awful|poor|slow|crash|fail|issue|problem|disappoint|confusing|difficult|hard to|impossible|glitch|downgrade|limited|limitation|no way to|never)\b/i;
+var hasComplaint = (text) => COMPLAINT.test(text);
+function toEvidence(raw, site, pageUrl, rival, seed, rivals) {
+  const text = clip(`${raw.title ? raw.title + ". " : ""}${raw.text}`);
+  if (text.length < 40) return null;
+  const rating = parseRating(raw.rating);
+  if (rating !== void 0 && rating > 3) return null;
+  if (rating === void 0 && site !== "reddit" && !hasComplaint(text)) return null;
+  const url = raw.link ? new URL(raw.link, pageUrl).toString() : pageUrl;
+  return { id: evidenceId(site, site === "reddit" ? url : "", text), source: site, url, author: raw.author?.trim() || void 0, date: isoDate(raw.date), text, title: rival && site !== "reddit" ? `${rival} review${rating !== void 0 ? `, ${rating}\u2605` : ""}` : raw.title?.trim() || void 0, weight: rating, rival: rival ?? rivalIn(text, rivals), seed };
+}
+async function extractReviews(page, sel) {
+  return page.evaluate(
+    ({ sel: sel2 }) => {
+      const doc = globalThis.document;
+      const read = (root, specs) => {
+        for (const spec of specs) {
+          if (spec.startsWith("@")) {
+            const v2 = root.getAttribute(spec.slice(1));
+            if (v2) return v2;
+            continue;
+          }
+          const [css, attr] = spec.split("@");
+          const el = root.querySelector(css);
+          if (!el) continue;
+          const v = attr ? el.getAttribute(attr) : el.textContent;
+          if (v && String(v).trim()) return String(v).trim();
+        }
+        return void 0;
+      };
+      let nodes = [];
+      for (const s of sel2.review) {
+        nodes = [...doc.querySelectorAll(s)];
+        if (nodes.length) break;
+      }
+      const reviews = nodes.map((n) => ({ text: read(n, sel2.text) ?? "", title: read(n, sel2.title), rating: read(n, sel2.rating), date: read(n, sel2.date), author: read(n, sel2.author), link: sel2.link ? read(n, sel2.link) : void 0 })).filter((r) => r.text);
+      return { matched: nodes.length > 0, reviews };
+    },
+    { sel }
+  );
+}
+async function pageState(page) {
+  return { url: page.url(), title: await page.title().catch(() => ""), body: await page.evaluate(() => globalThis.document.body?.innerText?.slice(0, 4e3) ?? "").catch(() => "") };
+}
+var sleep2 = (ms) => new Promise((r) => setTimeout(r, ms));
+var PACE_MS = [2500, 4500];
+var pace = () => sleep2(PACE_MS[0] + Math.random() * (PACE_MS[1] - PACE_MS[0]));
+async function visitWithChrome(page, sel, url) {
+  await page.goto(url, { waitUntil: "domcontentloaded", timeout: 45e3 });
+  await page.waitForLoadState("networkidle", { timeout: 15e3 }).catch(() => {
+  });
+  await sleep2(800);
+  const state = await pageState(page);
+  const extracted = await extractReviews(page, sel).catch(() => ({ matched: false, reviews: [] }));
+  const productLinks = sel.productLink.length ? await page.evaluate((sels) => {
+    const doc = globalThis.document;
+    for (const s of sels) {
+      const a = [...doc.querySelectorAll(s)].map((x) => x.href).filter(Boolean);
+      if (a.length) return a.slice(0, 5);
+    }
+    return [];
+  }, sel.productLink).catch(() => []) : [];
+  const next = sel.next.length ? await page.evaluate((sels) => {
+    const doc = globalThis.document;
+    for (const s of sels) {
+      const a = doc.querySelector(s);
+      if (a?.href) return a.href;
+    }
+    return void 0;
+  }, sel.next).catch(() => void 0) : void 0;
+  return { state, extracted, productLinks, next };
+}
+async function readSite(site, seeds, cfg, sel, visit, o) {
+  const items = [];
+  const seen = /* @__PURE__ */ new Set();
+  let queries = 0, blocked = 0, misses = 0, pagesOk = 0, unrated = 0, undated = 0, total = 0;
+  const errors = [];
+  const targets = [];
+  if (site === "reddit") for (const q2 of [...seeds.questions.slice(0, 6), ...seeds.phrases.slice(0, 6)]) targets.push({ seed: q2, startUrl: sel.searchUrl[0].replace("{q}", encodeURIComponent(q2)) });
+  else
+    for (const r of seeds.rivals) {
+      const direct = sel.productUrl[0]?.replace("{slug}", slugFor(r)).replace("{domain}", domainFor(r, cfg));
+      targets.push({ rival: r, seed: r, startUrl: direct || sel.searchUrl[0].replace("{q}", encodeURIComponent(r)) });
+    }
+  if (!targets.length) return { source: site, status: "empty", items, queries, note: "no rivals known (add competitors to the config or let the product card name them)" };
+  for (const t of targets) {
+    if (items.length >= o.maxItems) break;
+    let url = t.startUrl;
+    let triedSearch = !sel.productUrl.length;
+    let followed = false;
+    for (let p = 0; url && p < o.maxPages; p++) {
+      o.onProgress?.(`${site}: ${t.rival ?? t.seed} page ${p + 1}`);
+      let v;
+      try {
+        v = await visit(url);
+      } catch (e) {
+        errors.push(`${e.message.split("\n")[0]}`);
+        break;
+      }
+      queries++;
+      if (looksBlocked(v.state.url, v.state.title, v.state.body)) {
+        blocked++;
+        break;
+      }
+      if (!v.extracted.matched) {
+        if (v.productLinks.length && !followed) {
+          followed = true;
+          url = v.productLinks[0];
+          p--;
+          continue;
+        }
+        if (!triedSearch && sel.searchUrl[0] && t.rival) {
+          triedSearch = true;
+          url = sel.searchUrl[0].replace("{q}", encodeURIComponent(t.rival));
+          p--;
+          continue;
+        }
+        misses++;
+        break;
+      }
+      pagesOk++;
+      for (const raw of v.extracted.reviews) {
+        if (raw.rating === void 0) unrated++;
+        if (raw.date === void 0) undated++;
+        total++;
+        const e = toEvidence(raw, site, v.state.url, t.rival, t.seed, seeds.rivals);
+        if (!e || seen.has(e.id)) continue;
+        seen.add(e.id);
+        items.push(e);
+      }
+      url = v.next;
+    }
+  }
+  let status = items.length ? "ok" : "empty";
+  let note;
+  if (!items.length) {
+    if (blocked && blocked >= Math.ceil(queries / 2)) status = "blocked", note = `login wall or captcha on ${blocked} of ${queries} pages (open the GetFound Chrome profile and pass it once)`;
+    else if (misses && !pagesOk) status = "selector_miss", note = `pages loaded but no review container matched; update ${path12.basename(reviewSelectorsFile())} (override: ${reviewSelectorsOverrideFile()})`;
+    else if (errors.length && errors.length >= queries) status = "error", note = errors[0];
+    else note = "no 1\u20133 star reviews found";
+  } else {
+    const parts = [];
+    if (blocked) parts.push(`${blocked} pages blocked`);
+    if (misses) parts.push(`${misses} pages without review containers`);
+    if (total && unrated === total) parts.push("star ratings unreadable (kept complaints only)");
+    if (total && undated === total) parts.push("dates unreadable");
+    if (parts.length) note = parts.join(", ");
+  }
+  return { source: site, status, items, queries, note };
+}
+async function collectReviews(seeds, cfg, o = {}) {
+  const sites = o.sites ?? [...CHROME_SOURCES];
+  const { map, overridden } = loadReviewSelectors();
+  const results = [];
+  const items = [];
+  const seen = /* @__PURE__ */ new Set();
+  const chrome = o.visit ? null : await openChrome(cfg);
+  const page = chrome ? await chrome.context.newPage() : null;
+  try {
+    for (const site of sites) {
+      const sel = map[site];
+      if (!sel) {
+        results.push({ source: site, status: "error", items: [], queries: 0, note: "no selectors for this site" });
+        continue;
+      }
+      const visit = o.visit ?? (async (url) => {
+        const v = await visitWithChrome(page, sel, url);
+        await pace();
+        return v;
+      });
+      let r;
+      try {
+        r = await readSite(site, seeds, cfg, sel, visit, { maxPages: o.maxPages ?? 2, maxItems: o.maxItems ?? 80, onProgress: o.onProgress });
+      } catch (e) {
+        r = { source: site, status: "error", items: [], queries: 0, note: `${e.name}: ${e.message}`.slice(0, 300) };
+      }
+      if (overridden.includes(site)) r.note = `${r.note ? r.note + "; " : ""}selectors overridden`;
+      for (const it of r.items) {
+        if (seen.has(it.id)) continue;
+        seen.add(it.id);
+        items.push(it);
+      }
+      results.push(r);
+      o.onProgress?.(`${site}: ${r.status}${r.items.length ? `, ${r.items.length} items` : ""}${r.note ? ` (${r.note})` : ""}`);
+    }
+  } finally {
+    await page?.close().catch(() => {
+    });
+    await chrome?.close();
+  }
+  return { results, items };
+}
+
+// src/gtm/cli.ts
 var kv = (pairs) => Object.fromEntries((pairs ?? []).map((p) => {
   const i = p.indexOf("=");
   if (i < 1) throw new Error(`--set expects key=value, got "${p}"`);
@@ -5009,12 +5324,16 @@ function registerGtmCommands(program2) {
   program2.command("gaps <url>").description("Find the gap to start with: public evidence of pain (Hacker News, Stack Exchange, GitHub issues, Reddit, App Store reviews, search suggestions) clustered into problems and matched to what the product does. Every quote linked; blocked sources reported as such. Writes .getfound/reports/gaps-<host>-<date>.md").option("--sources <list>", "comma-separated sources (default: every keyless HTTP source, or gtm.gaps.sources)").option("--max <n>", "most items per source", "150").option("--no-chrome", "skip the review sites read through Chrome (g2, capterra, trustpilot, producthunt)").option("--json", "print the JSON result instead of Markdown").action(async (url, o) => {
     const u = /^https?:\/\//i.test(url) ? url : `https://${url}`;
     const cfg = configExists() ? loadConfig() : void 0;
-    const sources = pickSources(o.sources ? String(o.sources).split(",").map((s) => s.trim()).filter(Boolean) : void 0, cfg);
-    const b = gapsBudget(sources);
-    process.stderr.write(pc2.dim(`  about ${b.requests} requests to public APIs, roughly ${Math.max(1, Math.round(b.seconds / 60))} min including Claude${cfg ? "" : "; no getfound.config.yaml here, so evidence is not stored and no competitors are known"}
+    const sources = pickSources(o.sources ? String(o.sources).split(",").map((s) => s.trim()).filter(Boolean) : void 0, cfg, { chrome: o.chrome !== false });
+    const chromeSites = sources.filter((x) => CHROME_SOURCES.includes(x));
+    if (chromeSites.length && !cfg) throw new Error(`Review sites (${chromeSites.join(", ")}) are read through the GetFound Chrome profile, which needs a getfound.config.yaml. Run \`getfound init\` first or pass --no-chrome.`);
+    const b = gapsBudget(sources, cfg?.competitors.length || 3);
+    process.stderr.write(pc2.dim(`  about ${b.requests} requests to public APIs${b.chromePages ? ` and ${b.chromePages} review pages through Chrome` : ""}, roughly ${Math.max(1, Math.round(b.seconds / 60))} min including Claude${cfg ? "" : "; no getfound.config.yaml here, so evidence is not stored and no competitors are known"}
 `));
-    const r = await findGaps(u, { cfg, db: cfg ? openDb() : void 0, sources, maxPerSource: Number(o.max), onProgress: (m) => process.stderr.write(pc2.dim(`  ${m}
-`)) });
+    const say = (m) => process.stderr.write(pc2.dim(`  ${m}
+`));
+    const chrome = chromeSites.length && cfg ? async (seeds, redditBlocked) => collectReviews(seeds, cfg, { sites: redditBlocked ? [...chromeSites, "reddit"] : chromeSites, onProgress: say }) : void 0;
+    const r = await findGaps(u, { cfg, db: cfg ? openDb() : void 0, sources, maxPerSource: Number(o.max), chrome, onProgress: say });
     if (o.json) console.log(JSON.stringify(r, null, 2));
     if (cfg) {
       const w = writeGaps(r);
@@ -5047,12 +5366,12 @@ function registerGtmCommands(program2) {
       console.log(o.json ? JSON.stringify(report, null, 2) : md);
       let out = o.out;
       if (!out && configExists()) {
-        const dir = path12.join(dataDir(), "reports");
-        fs11.mkdirSync(dir, { recursive: true });
-        out = path12.join(dir, `audit-${new URL(report.site).host}-${report.checked}.md`);
+        const dir = path13.join(dataDir(), "reports");
+        fs12.mkdirSync(dir, { recursive: true });
+        out = path13.join(dir, `audit-${new URL(report.site).host}-${report.checked}.md`);
       }
       if (out) {
-        fs11.writeFileSync(out, md + "\n\n```json\n" + JSON.stringify(report, null, 2) + "\n```\n");
+        fs12.writeFileSync(out, md + "\n\n```json\n" + JSON.stringify(report, null, 2) + "\n```\n");
         console.error(pc2.dim(`saved ${out}`));
       }
     } finally {
@@ -5068,7 +5387,7 @@ function registerGtmCommands(program2) {
   });
   const questions = program2.command("questions").description("Question map: rank buyer questions by fit (\xD72), proof, win and demand.");
   questions.command("rank <csv>").description("Rank a CSV with columns question, fit, proof, win, demand (0\u20135; demand may be blank = unknown). Fit < 3 or proof < 2 = skip.").option("--json").option("--log", "add the ranked rows to the growth log (questions tab)").action((file, o) => {
-    const ranked = rankQuestions(parseQuestionsCsv(fs11.readFileSync(file, "utf8")));
+    const ranked = rankQuestions(parseQuestionsCsv(fs12.readFileSync(file, "utf8")));
     console.log(o.json ? JSON.stringify(ranked, null, 2) : renderRanking(ranked));
     if (o.log) {
       const d2 = db();
@@ -5077,7 +5396,7 @@ function registerGtmCommands(program2) {
     }
   });
   program2.command("performance <pagesCsv>").description("Sort a Search Console export (Pages or Queries CSV) into: falling \u2192 refresh, close (position 4\u201315) \u2192 improve, seen-not-clicked \u2192 title, weak \u2192 proof and links, working, too early.").option("--before <csv>", "the same export for the previous period").option("--min <n>", "impressions below which a row is 'too early'", "100").option("--json").action((file, o) => {
-    const r = searchPerformance(fs11.readFileSync(file, "utf8"), o.before ? fs11.readFileSync(o.before, "utf8") : void 0, Number(o.min));
+    const r = searchPerformance(fs12.readFileSync(file, "utf8"), o.before ? fs12.readFileSync(o.before, "utf8") : void 0, Number(o.min));
     console.log(o.json ? JSON.stringify(r, null, 2) : renderPerformance(r));
   });
   const ab = program2.command("ab").description("Plan and read an A/B test honestly.");
@@ -5092,7 +5411,7 @@ function registerGtmCommands(program2) {
   });
   const article = program2.command("article").description("Articles that answer one buyer question.");
   article.command("check <file>").description("Mechanical checks on a Markdown article: front matter, 40\u201360 word answer first, tables without empty cells, alt text, sources, link words, disclosure, filler, em dashes, placeholders.").option("--site <domain>", "your domain, to tell own links from sources").option("--json").action((file, o) => {
-    const r = checkArticle(fs11.readFileSync(file, "utf8"), o.site ?? (configExists() ? loadConfig().brand.domains[0] : ""));
+    const r = checkArticle(fs12.readFileSync(file, "utf8"), o.site ?? (configExists() ? loadConfig().brand.domains[0] : ""));
     console.log(o.json ? JSON.stringify(r, null, 2) : renderArticleCheck(r));
     if (!r.ready) process.exitCode = 1;
   });
@@ -5131,7 +5450,7 @@ function registerGtmCommands(program2) {
     console.log(o.body ? String(a.data.body_md ?? a.data.body ?? "") : JSON.stringify(a, null, 2));
   });
   desk.command("queue <file>").description("Queue an article JSON file (article-format) for review.").action((file) => {
-    const id = deskQueue(db(), JSON.parse(fs11.readFileSync(file, "utf8")));
+    const id = deskQueue(db(), JSON.parse(fs12.readFileSync(file, "utf8")));
     console.log(pc2.green(`\u2714 queued ${id} (status review)`));
   });
   desk.command("approve <id>").description("Owner only: approve an article. Agents cannot do this through MCP.").option("--note <text>").action((id, o) => {
@@ -5185,7 +5504,7 @@ program.command("init").description(`Create ${CONFIG_FILE}: brand, competitors, 
     console.log(pc3.dim(`Reading ${o.fromUrl} and asking Claude (${llm.via}) to propose category, topics, competitors and personas\u2026`));
     cfg = await proposeConfig(o.fromUrl, "claude-sonnet-5-6", { brandName: o.brand, competitors: o.competitors?.split(",").map((s) => s.trim()) });
   } else if (o.brand && o.category) {
-    cfg = minimalConfig(o.brand, o.fromUrl ? new URL(o.fromUrl).hostname : "", o.category);
+    cfg = minimalConfig(o.brand, o.fromUrl ? new URL(o.fromUrl).hostname : "", o.category, o.competitors?.split(",").map((s) => s.trim()).filter(Boolean));
   } else {
     const rl = createInterface({ input: process.stdin, output: process.stdout });
     const url = (await rl.question("Your website URL (blank for manual setup): ")).trim();
@@ -5206,7 +5525,7 @@ program.command("init").description(`Create ${CONFIG_FILE}: brand, competitors, 
   db2.prepare(`INSERT INTO config_versions (yaml, note) VALUES (?, 'init')`).run(YAML2.stringify(cfg));
   console.log(pc3.green("\u2714 ") + `wrote ${p}`);
   const inc = ensureLessonsInclude(process.cwd());
-  if (inc !== "present") console.log(pc3.green("\u2714 ") + (inc === "created" ? "created CLAUDE.md" : "appended to CLAUDE.md") + ` the line \`${LESSONS_INCLUDE}\` so Claude reads your growth lessons (empty until \`getfound lessons --export\`)`);
+  if (inc !== "present") console.log(pc3.green("\u2714 ") + (inc === "created" ? "created CLAUDE.md with" : "appended to CLAUDE.md") + ` the line \`${LESSONS_INCLUDE}\` so Claude reads your growth lessons (empty until \`getfound lessons --export\`)`);
   console.log(`  category:    ${cfg.category}`);
   console.log(`  brand:       ${cfg.brand.name} (${cfg.brand.domains.join(", ")})`);
   console.log(`  competitors: ${cfg.competitors.map((c) => c.name).join(", ") || "(none \u2014 add some!)"}`);
@@ -5258,7 +5577,7 @@ prompts.command("add <text>").requiredOption("--topic <id>").requiredOption("--t
 });
 prompts.command("import <csv>").description("Import CSV with columns topic,prompt,type,tags (tags separated by ;)").action((file) => {
   const cfg = loadConfig();
-  const drafts = parsePromptsCsv(fs12.readFileSync(file, "utf8"));
+  const drafts = parsePromptsCsv(fs13.readFileSync(file, "utf8"));
   const good = drafts.filter((d2) => {
     const errs = validatePrompt(d2, cfg).filter((i) => i.level === "error");
     if (errs.length) console.log(pc3.red(`\u2716 ${d2.text} \u2014 ${errs.map((e) => e.message).join("; ")}`));
@@ -5340,7 +5659,7 @@ program.command("doctor").description("Check Chrome, Claude access, API keys, co
     console.log(pc3.dim(`Asking each engine "${"What were the main news stories today?"}" through your Chrome${o.public ? " (public: input only)" : ""}. Nothing is stored.`));
     const rows = await engineMatrix(cfg, { engines, public: !!o.public, onRow: (r) => console.log(`${r.failed ? pc3.red("\u2716") : r.inconclusive ? pc3.yellow("?") : pc3.green("\u2714")} ${r.engine}`) });
     console.log("\n" + renderMatrix(rows, !!o.public));
-    if (fs12.existsSync(selectorsOverrideFile())) console.log(pc3.dim(`selector overrides: ${selectorsOverrideFile()} (${overriddenEngines().join(", ") || "none"})`));
+    if (fs13.existsSync(selectorsOverrideFile())) console.log(pc3.dim(`selector overrides: ${selectorsOverrideFile()} (${overriddenEngines().join(", ") || "none"})`));
     if (rows.some((r) => r.failed)) process.exitCode = 1;
     return;
   }
@@ -5359,7 +5678,7 @@ program.command("doctor").description("Check Chrome, Claude access, API keys, co
       const db2 = openDb();
       const n = db2.prepare(`SELECT COUNT(*) n FROM executions`).get().n;
       const active = listPrompts(db2).length;
-      ok(`db: ${active} active prompts \xB7 ${n} executions \xB7 ${path13.join(dataDir(), "getfound.db")}`);
+      ok(`db: ${active} active prompts \xB7 ${n} executions \xB7 ${path14.join(dataDir(), "getfound.db")}`);
       const budget = jobBudget(cfg, active);
       (budget.overBudget ? warn : ok)(budget.line);
       const health = runHealth(readRunRecords(7));
@@ -5462,8 +5781,8 @@ program.command("start <url>").description("The first hour in one command: confi
   else if (r.run?.exitCode) process.exitCode = 2;
 });
 function profileHasCookies(cfg) {
-  const dir = cfg?.browser.profileDir ?? path13.join(os4.homedir(), ".getfound", "chrome-profile");
-  return ["Default/Cookies", "Default/Network/Cookies"].some((f) => fs12.existsSync(path13.join(dir, f)) && fs12.statSync(path13.join(dir, f)).size > 0);
+  const dir = cfg?.browser.profileDir ?? path14.join(os4.homedir(), ".getfound", "chrome-profile");
+  return ["Default/Cookies", "Default/Network/Cookies"].some((f) => fs13.existsSync(path14.join(dir, f)) && fs13.statSync(path14.join(dir, f)).size > 0);
 }
 program.command("daily").description("The scheduled job: `run`, then `doctor --engines`, logged to .getfound/logs/run-<date>.log (30-day retention). Exit 2 if the run had failures.").option("--cwd <dir>", "project folder (schedulers start elsewhere)").action(async (o) => {
   if (o.cwd) process.chdir(o.cwd);
@@ -5471,11 +5790,11 @@ program.command("daily").description("The scheduled job: `run`, then `doctor --e
   const db2 = openDb();
   const dir = logsDir();
   pruneLogs(dir, /^run-\d{4}-\d{2}-\d{2}\.log$/, 30);
-  const file = path13.join(dir, `run-${todayET()}.log`);
+  const file = path14.join(dir, `run-${todayET()}.log`);
   const print = (s) => {
     const plain = s.replace(/\x1b\[[0-9;]*m/g, "");
     console.log(s);
-    fs12.appendFileSync(file, plain + "\n");
+    fs13.appendFileSync(file, plain + "\n");
   };
   print(`=== getfound daily ${(/* @__PURE__ */ new Date()).toISOString()} ===`);
   const out = await runAll(db2, cfg, { onEvent: runPrinter(cfg, "cdp", print) });
@@ -5487,7 +5806,7 @@ program.command("daily").description("The scheduled job: `run`, then `doctor --e
 });
 program.command("ingest").description("Store an answer captured by other means (e.g. Claude in Chrome). Reads answer text from --file or stdin.").requiredOption("--prompt <id>").requiredOption("--engine <engine>").option("--file <path>", "text file with the answer").option("--citations <list>", "comma-separated URLs").option("--fanouts <list>", "comma-separated search queries shown by the engine").option("--persona <id>", "", "").option("--region <r>").option("--date <YYYY-MM-DD>").option("--no-llm").action(async (o) => {
   const cfg = loadConfig();
-  const text = o.file ? fs12.readFileSync(o.file, "utf8") : fs12.readFileSync(0, "utf8");
+  const text = o.file ? fs13.readFileSync(o.file, "utf8") : fs13.readFileSync(0, "utf8");
   const id = await ingestAnswer(openDb(), cfg, { promptId: o.prompt, engine: o.engine, answerText: text, citations: o.citations?.split(",").map((s) => s.trim()).filter(Boolean), fanouts: o.fanouts?.split(",").map((s) => s.trim()).filter(Boolean), personaId: o.persona, region: o.region, date: o.date, driver: "claude-in-chrome", llm: o.llm !== false });
   console.log(pc3.green(`\u2714 stored execution ${id}`));
 });
@@ -5503,9 +5822,9 @@ filterOpts(program.command("dashboard").description("Terminal dashboard: visibil
   const s = buildSummary(openDb(), cfg, periodFilter(o));
   if (o.json) return console.log(JSON.stringify(s, null, 2));
   if (o.md) {
-    const file = typeof o.md === "string" ? o.md : path13.join(dataDir(), "reports", `${todayET()}.md`);
-    fs12.mkdirSync(path13.dirname(file), { recursive: true });
-    fs12.writeFileSync(file, renderMarkdown(s));
+    const file = typeof o.md === "string" ? o.md : path14.join(dataDir(), "reports", `${todayET()}.md`);
+    fs13.mkdirSync(path14.dirname(file), { recursive: true });
+    fs13.writeFileSync(file, renderMarkdown(s));
     console.log(pc3.green("\u2714 ") + file);
     return;
   }
@@ -5590,7 +5909,7 @@ filterOpts(program.command("export").description("Export raw executions (with me
     } else body = JSON.stringify(rows, null, 2);
   }
   if (o.out) {
-    fs12.writeFileSync(o.out, body);
+    fs13.writeFileSync(o.out, body);
     console.log(pc3.green("\u2714 ") + o.out);
   } else console.log(body);
 });
@@ -5600,7 +5919,7 @@ program.command("snapshot").description("Freeze the current config as a version 
   console.log(pc3.green("\u2714 snapshot saved"));
 });
 program.command("schedule").description("Schedule `getfound daily` (run, then doctor --engines) every day: Windows Task Scheduler, launchd or cron. Prints the entry; --install writes it.").option("--hour <h>", "local hour", "6").option("--install", "write the scheduler entry after showing it").option("--print", "only print the entry (default)").action((o) => {
-  const spec = { platform: currentPlatform(), hour: Number(o.hour), cwd: process.cwd(), nodePath: process.execPath, cliPath: fileURLToPath2(import.meta.url) };
+  const spec = { platform: currentPlatform(), hour: Number(o.hour), cwd: process.cwd(), nodePath: process.execPath, cliPath: fileURLToPath3(import.meta.url) };
   const r = renderSchedule(spec);
   console.log(pc3.bold(`Daily run at ${String(spec.hour).padStart(2, "0")}:00 (${spec.platform}):`));
   console.log(r.preview);

@@ -277,3 +277,84 @@ describe("claude CLI launch", () => {
     if (process.platform === "win32" && r.prefix.length) expect(r.shell).toBe(false);
   });
 });
+
+// ---------- PR3: review sites through Chrome (visit injected) ----------
+import { readSite, loadReviewSelectors, parseRating, looksBlocked, slugFor, domainFor, toEvidence, collectReviews } from "../src/gtm/gaps/collectors/review-sites.js";
+
+describe("gaps: review-site reader", () => {
+  const sel = loadReviewSelectors().map;
+  const pageOk = (url: string, reviews: any[], next?: string) => ({ state: { url, title: "Reviews", body: "Reviews of a product" }, extracted: { matched: true, reviews }, productLinks: [], next });
+  const noReviews = (url: string, productLinks: string[] = []) => ({ state: { url, title: "Search", body: "results" }, extracted: { matched: false, reviews: [] }, productLinks });
+  const wall = (url: string) => ({ state: { url, title: "Just a moment...", body: "Verify you are human" }, extracted: { matched: false, reviews: [] }, productLinks: [] });
+  const opts = { maxPages: 2, maxItems: 50 };
+
+  it("helpers: slugs, domains from config, ratings in several formats, wall detection", () => {
+    expect(slugFor("Chili Piper")).toBe("chili-piper");
+    expect(domainFor("Notion", cfg)).toBe("notion.com");
+    expect(domainFor("Calendly", ConfigSchema.parse({ ...cfg, competitors: [{ name: "Calendly", domains: ["www.calendly.com"] }] }))).toBe("calendly.com");
+    expect(parseRating("4.5 out of 5 stars")).toBe(4.5);
+    expect(parseRating("Rated 2 out of 5")).toBe(2);
+    expect(parseRating("stars stars-7")).toBe(3.5);
+    expect(parseRating("3")).toBe(3);
+    expect(parseRating("no stars here")).toBeUndefined();
+    expect(looksBlocked("https://www.g2.com/products/x/reviews", "Just a moment...", "")).toBe(true);
+    expect(looksBlocked("https://www.g2.com/challenge", "G2", "")).toBe(true);
+    expect(looksBlocked("https://www.g2.com/products/x/reviews", "Reviews", "Verify you are human")).toBe(true);
+    expect(looksBlocked("https://www.g2.com/products/x/reviews", "X Reviews 2026", "Great reviews")).toBe(false);
+    for (const site of ["g2", "capterra", "trustpilot", "producthunt", "reddit"]) expect(sel[site].review.length).toBeGreaterThan(0);
+  });
+  it("keeps 1–3 star reviews, keeps unrated ones, links each to its page", () => {
+    const e = toEvidence({ text: long, rating: "2 out of 5 stars", date: "2026-11-01", author: "Sam" }, "g2", "https://www.g2.com/products/bonsai/reviews", "Bonsai", "Bonsai", ["Bonsai"]);
+    expect(e).toMatchObject({ source: "g2", rival: "Bonsai", weight: 2, title: "Bonsai review, 2★", date: "2026-11-01", url: "https://www.g2.com/products/bonsai/reviews" });
+    expect(toEvidence({ text: long, rating: "5 out of 5" }, "g2", "u", "Bonsai", "Bonsai", [])).toBeNull();
+    expect(toEvidence({ text: long }, "g2", "https://x.test/p", "Bonsai", "Bonsai", [])!.weight).toBeUndefined(); // unrated but complains ("painful")
+    expect(toEvidence({ text: "What I like most about Bonsai is how easy it makes everything, I use it every single day for all my clients." }, "g2", "u", "Bonsai", "Bonsai", [])).toBeNull(); // unrated praise
+    expect(toEvidence({ text: long }, "g2", "https://x.test/page1", "Bonsai", "Bonsai", [])!.id).toBe(toEvidence({ text: long }, "g2", "https://x.test/page2", "Bonsai", "Bonsai", [])!.id); // same review across pages
+    expect(toEvidence({ text: "short", rating: "1" }, "g2", "u", "Bonsai", "Bonsai", [])).toBeNull();
+  });
+  it("direct slug first, falls back to the search page, follows the first product link, pages with next", async () => {
+    const visits: string[] = [];
+    const visit = async (url: string) => {
+      visits.push(url);
+      if (url.includes("/products/notion/")) return noReviews(url); // slug guess misses (no containers, no links)
+      if (url.includes("search?query=Notion")) return noReviews(url, ["https://www.g2.com/products/notion-labs/reviews"]);
+      if (url.includes("/products/notion-labs/reviews") && !url.includes("page=2")) return pageOk(url, [{ text: long, rating: "1 out of 5", date: "2026-10-01" }], "https://www.g2.com/products/notion-labs/reviews?page=2");
+      if (url.includes("page=2")) return pageOk(url, [{ text: long + " again", rating: "2 out of 5" }, { text: long + " happy", rating: "5 out of 5" }]);
+      return pageOk(url, [{ text: long + " bonsai page", rating: "3 out of 5" }]); // Bonsai, PandaDoc direct hits
+    };
+    const r = await readSite("g2", seeds, cfg, sel.g2, visit, opts);
+    expect(r.status).toBe("ok");
+    expect(visits[0]).toContain("/products/notion/reviews");
+    expect(visits[1]).toContain("search?query=Notion");
+    expect(visits[2]).toContain("/products/notion-labs/reviews");
+    expect(visits[3]).toContain("page=2");
+    expect(r.items.filter((i) => i.rival === "Notion")).toHaveLength(2); // the 5-star one dropped
+    expect(r.items.filter((i) => i.rival === "Bonsai")).toHaveLength(1);
+    expect(r.queries).toBe(visits.length);
+    const unrated = await readSite("g2", { ...seeds, rivals: ["Bonsai"] }, cfg, sel.g2, async (u) => pageOk(u, [{ text: long }]), opts);
+    expect(unrated.note).toMatch(/ratings unreadable/);
+  });
+  it("a wall on most pages = blocked; pages that load without containers = selector_miss; nothing to read = empty", async () => {
+    const b = await readSite("trustpilot", seeds, cfg, sel.trustpilot, async (u) => wall(u), opts);
+    expect(b.status).toBe("blocked");
+    expect(b.note).toMatch(/login wall or captcha/);
+    const m = await readSite("producthunt", seeds, cfg, sel.producthunt, async (u) => (u.includes("search") ? noReviews(u, ["https://www.producthunt.com/products/x"]) : noReviews(u)), opts);
+    expect(m.status).toBe("selector_miss");
+    expect(m.note).toMatch(/review-selectors\.json/);
+    const none = await readSite("g2", { ...seeds, rivals: [] }, cfg, sel.g2, async (u) => wall(u), opts);
+    expect(none.status).toBe("empty");
+    expect(none.note).toMatch(/no rivals/);
+  });
+  it("reddit through the web UI: attributes on the post element, permalink resolved, search phrases as seeds", async () => {
+    const visit = async (url: string) => pageOk(url, [{ text: "Is there a Calendly alternative that does not charge monthly? " + long, title: "r/SaaS", date: "2026-12-01T00:00:00.000Z", author: "u1", link: "/r/SaaS/comments/abc/x/" }]);
+    const r = await readSite("reddit", seeds, cfg, sel.reddit, visit, { ...opts, maxPages: 1 });
+    expect(r.status).toBe("ok");
+    expect(r.items[0]).toMatchObject({ source: "reddit", url: "https://www.reddit.com/r/SaaS/comments/abc/x/", title: "r/SaaS", author: "u1", date: "2026-12-01" });
+    expect(r.queries).toBe(12); // 6 questions + 6 phrases
+  });
+  it("collectReviews with an injected visit reads every site without Chrome and dedups", async () => {
+    const r = await collectReviews(seeds, cfg, { sites: ["g2", "trustpilot"], visit: async (u) => pageOk(u, [{ text: long, rating: "1 out of 5" }]) });
+    expect(r.results.map((x) => `${x.source}:${x.status}`)).toEqual(["g2:ok", "trustpilot:ok"]);
+    expect(r.items.length).toBeGreaterThan(0);
+  });
+});

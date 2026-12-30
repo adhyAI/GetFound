@@ -1879,7 +1879,7 @@ declare const SOURCES: readonly ["hn", "stackexchange", "github", "reddit", "app
 type SourceId = (typeof SOURCES)[number];
 declare const isSource: (s: string) => s is SourceId;
 /** Same vocabulary as engine executions: `empty` is a real answer with nothing in it, not a failure. */
-type CollectorStatus = "ok" | "empty" | "blocked" | "error";
+type CollectorStatus = "ok" | "empty" | "blocked" | "selector_miss" | "error";
 declare const FAILED_STATUSES: CollectorStatus[];
 interface Evidence {
     /** sha1(source|url|text) prefix: stable across runs, so re-runs never duplicate. */
@@ -2018,7 +2018,9 @@ interface CollectAllResult {
     /** De-duplicated across sources, in collection order. */
     items: Evidence[];
 }
-declare function pickSources(requested: string[] | undefined, cfg?: Config): SourceId[];
+declare function pickSources(requested: string[] | undefined, cfg?: Config, opts?: {
+    chrome?: boolean;
+}): SourceId[];
 declare function collectAll(seeds: Seeds, cfg: Config | undefined, opts?: CollectAllOptions): Promise<CollectAllResult>;
 /** The Sources table: every collector, its status and count. Blocked and error rows are printed as such. */
 declare function renderSources(results: CollectorResult[]): string;
@@ -2129,17 +2131,93 @@ interface FindGapsOptions {
         text: string;
     }[]>;
     collect?: Pick<CollectAllOptions, "get" | "sleep" | "githubToken">;
-    /** Chrome review collectors run by the caller (PR3); returns extra results. */
-    chrome?: (seeds: ReturnType<typeof seedsFrom>) => Promise<Awaited<ReturnType<typeof collectAll>>>;
+    /** Review sites through Chrome (needs a config for the Chrome settings). `redditBlocked` asks it to read Reddit's web UI too. */
+    chrome?: (seeds: ReturnType<typeof seedsFrom>, redditBlocked: boolean) => Promise<Awaited<ReturnType<typeof collectAll>>>;
     onProgress?: (m: string) => void;
     today?: string;
 }
 /** Rough wall-clock estimate so the person knows what they are starting. */
-declare function gapsBudget(sources: SourceId[], chromePages?: number): {
+declare function gapsBudget(sources: SourceId[], rivals?: number): {
     requests: number;
+    chromePages: number;
     seconds: number;
 };
 declare function findGaps(url: string, o?: FindGapsOptions): Promise<GapsResult>;
+
+type ReviewSite = (typeof CHROME_SOURCES)[number] | "reddit";
+interface SiteSelectors {
+    productUrl: string[];
+    searchUrl: string[];
+    productLink: string[];
+    review: string[];
+    text: string[];
+    title: string[];
+    rating: string[];
+    date: string[];
+    author: string[];
+    link?: string[];
+    next: string[];
+    loginWall: string[];
+}
+type ReviewSelectorMap = Record<string, SiteSelectors>;
+declare function loadReviewSelectors(): {
+    map: ReviewSelectorMap;
+    overridden: string[];
+};
+/** "PandaDoc" → "pandadoc"; "Chili Piper" → "chili-piper". */
+declare const slugFor: (name: string) => string;
+/** A rival's domain from the config, else the plain guess. */
+declare const domainFor: (name: string, cfg?: Config) => string;
+/** "4.5 out of 5 stars", "Rated 2 out of 5", "stars-7" (G2: 7 = 3.5), "3" → number or undefined. */
+declare function parseRating(s: string | undefined | null): number | undefined;
+/** Pure: a wall, judging from url, title and a few body signals. */
+declare function looksBlocked(url: string, title: string, bodyText: string): boolean;
+interface RawReview {
+    text: string;
+    title?: string;
+    rating?: string;
+    date?: string;
+    author?: string;
+    link?: string;
+}
+/**
+ * Map a scraped review to evidence. 1–3 stars when a rating is readable; when it is not, only
+ * texts that complain (praise is not evidence of a gap). Reddit posts are kept as they are.
+ * Review ids ignore the page URL: sites repeat the same review across pages and layouts.
+ */
+declare function toEvidence(raw: RawReview, site: ReviewSite, pageUrl: string, rival: string | undefined, seed: string, rivals: string[]): Evidence | null;
+interface ReviewReaderOptions {
+    sites?: ReviewSite[];
+    /** Most pages per rival per site. */
+    maxPages?: number;
+    maxItems?: number;
+    onProgress?: (m: string) => void;
+    /** Injected for tests: drives the page visits instead of Chrome. */
+    visit?: (url: string) => Promise<{
+        state: {
+            url: string;
+            title: string;
+            body: string;
+        };
+        extracted: {
+            matched: boolean;
+            reviews: RawReview[];
+        };
+        productLinks: string[];
+        next?: string;
+    }>;
+}
+/** Read one site for every rival. Pure given `visit`; Chrome supplies `visit` in collectReviews. */
+declare function readSite(site: ReviewSite, seeds: Seeds, cfg: Config | undefined, sel: SiteSelectors, visit: NonNullable<ReviewReaderOptions["visit"]>, o: {
+    maxPages: number;
+    maxItems: number;
+    onProgress?: (m: string) => void;
+}): Promise<CollectorResult>;
+/** Open the GetFound Chrome profile once and read every requested site. */
+declare function collectReviews(seeds: Seeds, cfg: Config, o?: ReviewReaderOptions): Promise<{
+    results: CollectorResult[];
+    items: Evidence[];
+}>;
 
 /**
  * Claude names the problems; code keeps it honest. Evidence goes to Claude in batches inside a
@@ -2391,7 +2469,7 @@ declare function proposeConfig(url: string, model: string, hints?: {
     brandName?: string;
     competitors?: string[];
 }): Promise<Config>;
-declare function minimalConfig(brandName: string, domain: string, category: string): Config;
+declare function minimalConfig(brandName: string, domain: string, category: string, competitors?: string[]): Config;
 
 /**
  * Page check: could an AI crawler fetch this page, would it be chosen, and can an answer be
@@ -2547,4 +2625,4 @@ declare function parseCsv(text: string): string[][];
 declare function csvObjects(text: string): Record<string, string>[];
 declare function toCsv(rows: Record<string, unknown>[], columns?: string[]): string;
 
-export { type AbReadResult, type ArticleCheck, type AuditIssue, type AuditReport, type BaselineInfo, type Brand, type BrandMetrics, BrandSchema, CHROME_SOURCES, CITATION_CATEGORIES, type CitationCategory, CitationRuleSchema, ClusterSchema, type CollectorResult, type CollectorStatus, type Config, ConfigSchema, type DB, type DeskArticle, type DeskStatus, type Diagnosis, type Driver, ENGINES, ENGINE_IDS, ENGINE_STATUSES, EXTRACT_SYSTEM, type EngineId, type EngineMeta, type EngineResult, type EngineStatus, type Estimate, type Evidence, ExtractionSchema, FAILED_STATUSES, FAILURE_STATUSES, type Fetcher, type FindGapsOptions, type Gap, type GapScore, type GapsResult, type Gtm, GtmSchema, HTTP_SOURCES, INTENTS, type Intent, LOG_TABS, type Lens, LensSchema, type LinkSpec, type LogRow, type LogTab, MIGRATIONS, MIN_EVIDENCE, type MatrixRow, type Obs, PROMPT_TYPES, type PageCheckResult, type PageInfo, type PairedResult, type PerfReport, type Persona, PersonaSchema, type ProblemCluster, type ProductCard, ProductCardSchema, type PromptDraft, type PromptRow, type PromptTrend, type PromptType, type QuestionInput, type RankedQuestion, Robots, type RunEvent, type RunFacts, type RunFilter, type RunJob, type RunOptions, type RunOutcome, type RunRecord, type RunRow, SOURCES, STOP_AFTER, type ScheduleSpec, type Seeds, type SelectorMap, type SelectorSet, type SourceId, type StartDeps, type StartOptions, type StartResult, type StatusCounts, type Summary, TRIGGER_WORDS, type Topic, TopicSchema, type TrackedLink, type ValidationIssue, WEIGHTS, type WeeklyInput, abRead, abSize, addLog, analysisNote, analyzeExecution, appendRunRecord, askClaude, askClaudeJson, averagePosition, baselineInfo, baselineNote, brandTable, buildSummary, changedThisWeek, checkArticle, checkHtml, citationCoverage, citationShare, classifyAll, classifyCapture, classifyCitation, clip, clusterEvidence, collectAll, collectWeekly, configExists, configPath, contentWords, csvObjects, currentPlatform, dataDir, dayToDaySd, daysAgoET, debug, debugEnabled, deskApprove, deskGet, deskList, deskQueue, deskSetStatus, deskUpdate, diagnose, domainOf, engineMatrix, ensureLessonsInclude, estimate, evidenceCounts, evidenceId, exportLessons, fenceAnswer, fetchSiteText, findGaps, findMentions, gapsBudget, generatePrompts, hasColumn, httpFetcher, ingestAnswer, installSchedule, interval, isSource, isoDate, jobBudget, judgeRow, lensesOf, lessons, listEvidence, listLog, listPrompts, llmAvailable, loadClaims, loadConfig, loadRuns, loadSelectors, mde, mean, mergeClusters, mergeSelectors, migrate, minimalConfig, nextAction, num, openDb, openMemoryDb, overallVerdict, pageCheck, pairedTest, parseCsv, parsePage, parsePromptsCsv, parseQuestionsCsv, parseSearchConsoleCsv, pct, pickSources, planJobs, productCard, projectRoot, promptBreakdown, promptId, promptTrends, proposeConfig, pts, rankGaps, rankQuestions, readLastGaps, readRunRecords, reanalyzeAll, recommend, relevant, renderArticleCheck, renderAudit, renderChanged, renderClosing, renderDashboard, renderDesk, renderDiagnosis, renderGaps, renderLessons, renderLogRows, renderMarkdown, renderMatrix, renderPageCheck, renderPerformance, renderRanking, renderSchedule, renderSources, renderWeekly, rivalIn, rng, runAll, runHealth, saveConfig, schemaVersion, scoreCluster, searchPerformance, seedsFrom, sentimentPositive, setPromptActive, shareOfVoice, sinceToDate, siteAudit, sovObs, sparkline, start, storeEvidence, storeExecution, stripHtml, toCsv, todayET, topFixes, trackedBrands, trackedLink, upsertPrompts, validatePrompt, visibility, visibilityObs, visibilityRank, writeGaps, writeWeekly };
+export { type AbReadResult, type ArticleCheck, type AuditIssue, type AuditReport, type BaselineInfo, type Brand, type BrandMetrics, BrandSchema, CHROME_SOURCES, CITATION_CATEGORIES, type CitationCategory, CitationRuleSchema, ClusterSchema, type CollectorResult, type CollectorStatus, type Config, ConfigSchema, type DB, type DeskArticle, type DeskStatus, type Diagnosis, type Driver, ENGINES, ENGINE_IDS, ENGINE_STATUSES, EXTRACT_SYSTEM, type EngineId, type EngineMeta, type EngineResult, type EngineStatus, type Estimate, type Evidence, ExtractionSchema, FAILED_STATUSES, FAILURE_STATUSES, type Fetcher, type FindGapsOptions, type Gap, type GapScore, type GapsResult, type Gtm, GtmSchema, HTTP_SOURCES, INTENTS, type Intent, LOG_TABS, type Lens, LensSchema, type LinkSpec, type LogRow, type LogTab, MIGRATIONS, MIN_EVIDENCE, type MatrixRow, type Obs, PROMPT_TYPES, type PageCheckResult, type PageInfo, type PairedResult, type PerfReport, type Persona, PersonaSchema, type ProblemCluster, type ProductCard, ProductCardSchema, type PromptDraft, type PromptRow, type PromptTrend, type PromptType, type QuestionInput, type RankedQuestion, type ReviewSite, Robots, type RunEvent, type RunFacts, type RunFilter, type RunJob, type RunOptions, type RunOutcome, type RunRecord, type RunRow, SOURCES, STOP_AFTER, type ScheduleSpec, type Seeds, type SelectorMap, type SelectorSet, type SourceId, type StartDeps, type StartOptions, type StartResult, type StatusCounts, type Summary, TRIGGER_WORDS, type Topic, TopicSchema, type TrackedLink, type ValidationIssue, WEIGHTS, type WeeklyInput, abRead, abSize, addLog, analysisNote, analyzeExecution, appendRunRecord, askClaude, askClaudeJson, averagePosition, baselineInfo, baselineNote, brandTable, buildSummary, changedThisWeek, checkArticle, checkHtml, citationCoverage, citationShare, classifyAll, classifyCapture, classifyCitation, clip, clusterEvidence, collectAll, collectReviews, collectWeekly, configExists, configPath, contentWords, csvObjects, currentPlatform, dataDir, dayToDaySd, daysAgoET, debug, debugEnabled, deskApprove, deskGet, deskList, deskQueue, deskSetStatus, deskUpdate, diagnose, domainFor, domainOf, engineMatrix, ensureLessonsInclude, estimate, evidenceCounts, evidenceId, exportLessons, fenceAnswer, fetchSiteText, findGaps, findMentions, gapsBudget, generatePrompts, hasColumn, httpFetcher, ingestAnswer, installSchedule, interval, isSource, isoDate, jobBudget, judgeRow, lensesOf, lessons, listEvidence, listLog, listPrompts, llmAvailable, loadClaims, loadConfig, loadReviewSelectors, loadRuns, loadSelectors, looksBlocked, mde, mean, mergeClusters, mergeSelectors, migrate, minimalConfig, nextAction, num, openDb, openMemoryDb, overallVerdict, pageCheck, pairedTest, parseCsv, parsePage, parsePromptsCsv, parseQuestionsCsv, parseRating, parseSearchConsoleCsv, pct, pickSources, planJobs, productCard, projectRoot, promptBreakdown, promptId, promptTrends, proposeConfig, pts, rankGaps, rankQuestions, readLastGaps, readRunRecords, readSite, reanalyzeAll, recommend, relevant, renderArticleCheck, renderAudit, renderChanged, renderClosing, renderDashboard, renderDesk, renderDiagnosis, renderGaps, renderLessons, renderLogRows, renderMarkdown, renderMatrix, renderPageCheck, renderPerformance, renderRanking, renderSchedule, renderSources, renderWeekly, rivalIn, rng, runAll, runHealth, saveConfig, schemaVersion, scoreCluster, searchPerformance, seedsFrom, sentimentPositive, setPromptActive, shareOfVoice, sinceToDate, siteAudit, slugFor, sovObs, sparkline, start, storeEvidence, storeExecution, stripHtml, toCsv, toEvidence, todayET, topFixes, trackedBrands, trackedLink, upsertPrompts, validatePrompt, visibility, visibilityObs, visibilityRank, writeGaps, writeWeekly };

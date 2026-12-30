@@ -13,8 +13,8 @@ export type SourceId = (typeof SOURCES)[number];
 export const isSource = (s: string): s is SourceId => (SOURCES as readonly string[]).includes(s);
 
 /** Same vocabulary as engine executions: `empty` is a real answer with nothing in it, not a failure. */
-export type CollectorStatus = "ok" | "empty" | "blocked" | "error";
-export const FAILED_STATUSES: CollectorStatus[] = ["blocked", "error"];
+export type CollectorStatus = "ok" | "empty" | "blocked" | "selector_miss" | "error";
+export const FAILED_STATUSES: CollectorStatus[] = ["blocked", "selector_miss", "error"];
 
 export interface Evidence {
   /** sha1(source|url|text) prefix: stable across runs, so re-runs never duplicate. */

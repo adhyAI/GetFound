@@ -1,6 +1,6 @@
 /** Runs the HTTP collectors one after another (keyless quotas are small), de-duplicates across sources. */
 import type { Config } from "../../../config/schema.js";
-import { HTTP_SOURCES, isSource, relevant, type CollectorResult, type Evidence, type Seeds, type SourceId } from "../types.js";
+import { CHROME_SOURCES, HTTP_SOURCES, isSource, relevant, type CollectorResult, type Evidence, type Seeds, type SourceId } from "../types.js";
 import { collectAppStore } from "./appstore.js";
 import { collectGithub } from "./github.js";
 import { collectHn } from "./hn.js";
@@ -31,8 +31,8 @@ export const QUERY_BUDGET: Record<(typeof HTTP_SOURCES)[number], number> = { hn:
 /** Suggestions are weak evidence (no author, no date); they must not outnumber the rest. */
 export const ITEM_CAP: Partial<Record<(typeof HTTP_SOURCES)[number], number>> = { suggest: 40 };
 
-export function pickSources(requested: string[] | undefined, cfg?: Config): SourceId[] {
-  const list = requested?.length ? requested : cfg?.gtm.gaps.sources.length ? cfg.gtm.gaps.sources : [...HTTP_SOURCES];
+export function pickSources(requested: string[] | undefined, cfg?: Config, opts: { chrome?: boolean } = {}): SourceId[] {
+  const list = requested?.length ? requested : cfg?.gtm.gaps.sources.length ? cfg.gtm.gaps.sources : [...HTTP_SOURCES, ...(opts.chrome && cfg ? CHROME_SOURCES : [])];
   const bad = list.filter((s) => !isSource(s));
   if (bad.length) throw new Error(`Unknown source(s): ${bad.join(", ")}. Known: ${[...HTTP_SOURCES, "g2", "capterra", "trustpilot", "producthunt"].join(", ")}`);
   return list as SourceId[];

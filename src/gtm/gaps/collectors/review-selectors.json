@@ -1,0 +1,69 @@
+{
+  "_comment": "Review sites read through the GetFound Chrome profile. Each field is a list tried in order; an entry 'css@attr' reads an attribute, '@attr' reads it from the review container itself. Override per site/field in ~/.getfound/review-selectors.json. Sites redesign: edit here and send a PR.",
+  "g2": {
+    "productUrl": ["https://www.g2.com/products/{slug}/reviews?filters%5Bnps_score%5D%5B%5D=1&filters%5Bnps_score%5D%5B%5D=2&filters%5Bnps_score%5D%5B%5D=3"],
+    "searchUrl": ["https://www.g2.com/search?query={q}"],
+    "productLink": ["a[href*='/products/'][href$='/reviews']", "a[href*='/products/']"],
+    "review": ["div[itemprop='review']", "[data-testid='review']", "div.paper.paper--white.paper--box", "article"],
+    "text": ["div[itemprop='reviewBody']", "[itemprop='reviewBody']", "div.formatted-text", "p"],
+    "title": ["[itemprop='name']", "h3", "div.m-0.l2"],
+    "rating": ["meta[itemprop='ratingValue']@content", "div.stars@class", "[class*='stars-']@class"],
+    "date": ["meta[itemprop='datePublished']@content", "time@datetime", "time"],
+    "author": ["[itemprop='author'] [itemprop='name']", "[itemprop='author']", "a.link--header-color"],
+    "next": ["a[rel='next']", "a.pagination__named-link[href*='page=']"],
+    "loginWall": ["#challenge-form", "iframe[src*='captcha']", "form[action*='login']"]
+  },
+  "capterra": {
+    "productUrl": [],
+    "searchUrl": ["https://www.capterra.com/search/?query={q}"],
+    "productLink": ["a[href^='/p/'][href*='/reviews']", "a[href^='/p/']"],
+    "review": ["div[data-testid='review-card']", "div.review-card", "div[id^='review-']", "article"],
+    "text": ["p[data-testid='review-pros']", "div[data-testid='review-cons']", "p.review-text", "p"],
+    "title": ["h3", "h4", "[data-testid='review-title']"],
+    "rating": ["[data-testid='rating']@aria-label", "span.star-rating-component@aria-label", "div[aria-label*='star']@aria-label"],
+    "date": ["time@datetime", "span.date", "[data-testid='review-date']"],
+    "author": ["[data-testid='reviewer-name']", "span.reviewer-name", "div.reviewer-name"],
+    "next": ["a[aria-label='Next page']", "a[rel='next']"],
+    "loginWall": ["#px-captcha", "iframe[src*='captcha']", "#challenge-form"]
+  },
+  "trustpilot": {
+    "productUrl": ["https://www.trustpilot.com/review/{domain}?stars=1&stars=2&stars=3"],
+    "searchUrl": ["https://www.trustpilot.com/search?query={q}"],
+    "productLink": ["a[href^='/review/']"],
+    "review": ["article[data-service-review-card-paper]", "article"],
+    "text": ["p[data-service-review-text-typography]", "p"],
+    "title": ["h2[data-service-review-title-typography]", "h2"],
+    "rating": ["div[data-service-review-rating]@data-service-review-rating", "img[alt*='Rated']@alt"],
+    "date": ["time@datetime", "time"],
+    "author": ["span[data-consumer-name-typography]", "a[name='consumer-profile'] span"],
+    "next": ["a[name='pagination-button-next']", "a[rel='next']"],
+    "loginWall": ["#challenge-form", "iframe[src*='captcha']"]
+  },
+  "producthunt": {
+    "productUrl": ["https://www.producthunt.com/products/{slug}/reviews"],
+    "searchUrl": ["https://www.producthunt.com/search?q={q}"],
+    "productLink": ["a[href^='/products/']"],
+    "review": ["[data-test^='review-']", "div[class*='review']", "article"],
+    "text": ["[data-test='review-body']", "div[class*='body']", "p"],
+    "title": ["h3", "h4"],
+    "rating": ["[data-test='star-rating']@aria-label", "[aria-label*='star']@aria-label"],
+    "date": ["time@datetime", "time"],
+    "author": ["a[href^='/@']", "[data-test='user-name']"],
+    "next": ["button:has-text('Show more')", "a[rel='next']"],
+    "loginWall": ["#challenge-form", "iframe[src*='captcha']"]
+  },
+  "reddit": {
+    "productUrl": [],
+    "searchUrl": ["https://www.reddit.com/search/?q={q}&sort=relevance&t=year"],
+    "productLink": [],
+    "review": ["shreddit-post", "article"],
+    "text": ["@post-title", "[slot='title']", "a[slot='full-post-link']", "h3"],
+    "title": ["@subreddit-prefixed-name", "a[data-testid='subreddit-name']"],
+    "rating": [],
+    "date": ["@created-timestamp", "time@datetime"],
+    "author": ["@author", "a[href^='/user/']"],
+    "link": ["@permalink", "a[slot='full-post-link']@href"],
+    "next": [],
+    "loginWall": ["#challenge-form", "iframe[src*='captcha']", "shreddit-async-loader[bundlename*='login']"]
+  }
+}

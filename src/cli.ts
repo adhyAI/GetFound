@@ -80,7 +80,7 @@ program
       console.log(pc.dim(`Reading ${o.fromUrl} and asking Claude (${llm.via}) to propose category, topics, competitors and personas…`));
       cfg = await proposeConfig(o.fromUrl, "claude-sonnet-5-6", { brandName: o.brand, competitors: o.competitors?.split(",").map((s: string) => s.trim()) });
     } else if (o.brand && o.category) {
-      cfg = minimalConfig(o.brand, o.fromUrl ? new URL(o.fromUrl).hostname : "", o.category);
+      cfg = minimalConfig(o.brand, o.fromUrl ? new URL(o.fromUrl).hostname : "", o.category, o.competitors?.split(",").map((s: string) => s.trim()).filter(Boolean));
     } else {
       const rl = createInterface({ input: process.stdin, output: process.stdout });
       const url = (await rl.question("Your website URL (blank for manual setup): ")).trim();
@@ -101,7 +101,7 @@ program
     db.prepare(`INSERT INTO config_versions (yaml, note) VALUES (?, 'init')`).run(YAML.stringify(cfg));
     console.log(pc.green("✔ ") + `wrote ${p}`);
     const inc = ensureLessonsInclude(process.cwd());
-    if (inc !== "present") console.log(pc.green("✔ ") + (inc === "created" ? "created CLAUDE.md" : "appended to CLAUDE.md") + ` the line \`${LESSONS_INCLUDE}\` so Claude reads your growth lessons (empty until \`getfound lessons --export\`)`);
+    if (inc !== "present") console.log(pc.green("✔ ") + (inc === "created" ? "created CLAUDE.md with" : "appended to CLAUDE.md") + ` the line \`${LESSONS_INCLUDE}\` so Claude reads your growth lessons (empty until \`getfound lessons --export\`)`);
     console.log(`  category:    ${cfg.category}`);
     console.log(`  brand:       ${cfg.brand.name} (${cfg.brand.domains.join(", ")})`);
     console.log(`  competitors: ${cfg.competitors.map((c) => c.name).join(", ") || "(none — add some!)"}`);

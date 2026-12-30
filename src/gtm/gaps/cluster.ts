@@ -66,7 +66,7 @@ Group the evidence into distinct PROBLEMS (not features, not sources). For each 
 - "cheapestTest": the smallest real-world check of this gap (one post in a named community, five conversations with a named role, one small ad)
 - "offTopic": true when the problem is unrelated to the product's category and reached this list through a word collision (e.g. "scheduling" cron jobs or thermostats for a meeting-booking product). Still list it, flagged, so it can be counted.
 
-Leave out items that express no problem. Up to 12 problems. Return ONLY JSON: {"clusters": [{"label","quoteIds","who","fit":{"score","why","cardLine"},"notFound","cheapestTest","offTopic"}]}
+Leave out items that express no problem: praise ("what I like most…", "easy to use") is not a problem, and a product's strength is not a gap. Up to 12 problems. Return ONLY JSON: {"clusters": [{"label","quoteIds","who","fit":{"score","why","cardLine"},"notFound","cheapestTest","offTopic"}]}
 
 PRODUCT CARD:
 ${cardText(card)}

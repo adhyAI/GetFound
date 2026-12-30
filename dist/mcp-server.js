@@ -3353,7 +3353,7 @@ Group the evidence into distinct PROBLEMS (not features, not sources). For each 
 - "cheapestTest": the smallest real-world check of this gap (one post in a named community, five conversations with a named role, one small ad)
 - "offTopic": true when the problem is unrelated to the product's category and reached this list through a word collision (e.g. "scheduling" cron jobs or thermostats for a meeting-booking product). Still list it, flagged, so it can be counted.
 
-Leave out items that express no problem. Up to 12 problems. Return ONLY JSON: {"clusters": [{"label","quoteIds","who","fit":{"score","why","cardLine"},"notFound","cheapestTest","offTopic"}]}
+Leave out items that express no problem: praise ("what I like most\u2026", "easy to use") is not a problem, and a product's strength is not a gap. Up to 12 problems. Return ONLY JSON: {"clusters": [{"label","quoteIds","who","fit":{"score","why","cardLine"},"notFound","cheapestTest","offTopic"}]}
 
 PRODUCT CARD:
 ${cardText(card)}
@@ -3795,8 +3795,8 @@ async function collectSuggest(o) {
 // src/gtm/gaps/collectors/index.ts
 var QUERY_BUDGET = { hn: 20, stackexchange: 24, github: 8, reddit: 12, appstore: 12, suggest: 36 };
 var ITEM_CAP = { suggest: 40 };
-function pickSources(requested, cfg) {
-  const list = requested?.length ? requested : cfg?.gtm.gaps.sources.length ? cfg.gtm.gaps.sources : [...HTTP_SOURCES];
+function pickSources(requested, cfg, opts = {}) {
+  const list = requested?.length ? requested : cfg?.gtm.gaps.sources.length ? cfg.gtm.gaps.sources : [...HTTP_SOURCES, ...opts.chrome && cfg ? CHROME_SOURCES : []];
   const bad = list.filter((s) => !isSource(s));
   if (bad.length) throw new Error(`Unknown source(s): ${bad.join(", ")}. Known: ${[...HTTP_SOURCES, "g2", "capterra", "trustpilot", "producthunt"].join(", ")}`);
   return list;
@@ -3897,7 +3897,8 @@ async function findGaps(url, o = {}) {
   say(`seeds: ${seeds.jobs.length} jobs, ${seeds.rivals.length} rivals, ${seeds.phrases.length} phrases`);
   const collected = await collectAll(seeds, o.cfg, { sources: o.sources, maxPerSource: o.maxPerSource, onProgress: say, ...o.collect });
   if (o.chrome) {
-    const extra = await o.chrome(seeds);
+    const redditBlocked = collected.results.some((r) => r.source === "reddit" && r.status === "blocked");
+    const extra = await o.chrome(seeds, redditBlocked);
     collected.results.push(...extra.results);
     const seen = new Set(collected.items.map((i) => i.id));
     for (const it of extra.items) if (!seen.has(it.id)) collected.items.push(it);

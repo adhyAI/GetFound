@@ -95,11 +95,11 @@ export function slug(s: string): string {
     .slice(0, 40);
 }
 
-export function minimalConfig(brandName: string, domain: string, category: string): Config {
+export function minimalConfig(brandName: string, domain: string, category: string, competitors: string[] = []): Config {
   return ConfigSchema.parse({
     category,
     brand: { name: brandName, aliases: [], domains: [domain] },
-    competitors: [],
+    competitors: competitors.map((name) => ({ name, aliases: [], domains: [] })),
     topics: [{ id: "core", name: `${category} — core`, attributes: [] }],
   });
 }
