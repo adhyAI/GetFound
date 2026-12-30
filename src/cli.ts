@@ -35,6 +35,9 @@ import { fetchSiteText, minimalConfig, proposeConfig } from "./init.js";
 import { llmAvailable } from "./llm/client.js";
 import { loadRuns } from "./metrics/query.js";
 import { registerGtmCommands } from "./gtm/cli.js";
+import { findGaps } from "./gtm/gaps/index.js";
+import { pickSources } from "./gtm/gaps/collectors/index.js";
+import { writeGaps } from "./gtm/gaps/report.js";
 
 // node:sqlite prints an ExperimentalWarning on Node 22; keep the CLI output clean.
 process.removeAllListeners("warning");
@@ -46,7 +49,7 @@ const program = new Command();
 program
   .name("getfound")
   .description("Open-source GTM engine for AI startups: measure how AI answer engines mention, rank and cite your brand (AEO), audit the site, rank buyer questions, check articles, track links and tests, run the editorial desk — and keep the growth log.")
-  .version("0.3.0")
+  .version("0.4.0")
   .option("--debug", "write swallowed errors to .getfound/logs/debug-<date>.log (same as GETFOUND_DEBUG=1)")
   .hook("preAction", (cmd) => {
     if (cmd.opts().debug) enableDebug();
@@ -371,9 +374,12 @@ program
   .description("The first hour in one command: config from your site → site audit → prompts → a 3-prompt smoke run → fix list, prompt count and baseline date. Idempotent: re-running skips what is already done today.")
   .option("--force", "redo every step even if today's artifacts exist")
   .option("--login", "open the GetFound Chrome profile first so you can sign in to the engines")
+  .option("--gaps", "also run the gap finder on the keyless public sources (no Chrome) so the first hour ends with the gap to start with")
   .action(async (url: string, o) => {
     const root = process.cwd();
     const deps: StartDeps = {
+      findGaps: (u, cfg, db, onProgress) => findGaps(u, { cfg, db, sources: pickSources(undefined, cfg, { chrome: false }), maxPerSource: 60, onProgress }),
+      writeGaps: (r) => writeGaps(r, root),
       root,
       today: todayET,
       configExists: () => configExists(root),
@@ -409,7 +415,7 @@ program
       run: (db, cfg, onLine) => runAll(db, cfg, { limit: 3, personas: false, onEvent: runPrinter(cfg, "cdp", onLine) }),
       scheduleHint: "getfound schedule --install   (daily run at 06:00; or `getfound run` by hand each day)",
     };
-    const r = await start({ url, force: !!o.force, login: !!o.login, log: (l) => console.log(l) }, deps);
+    const r = await start({ url, force: !!o.force, login: !!o.login, gaps: !!o.gaps, log: (l) => console.log(l) }, deps);
     console.log(r.closing);
     if (r.stopped) process.exitCode = 1;
     else if (r.run?.exitCode) process.exitCode = 2;

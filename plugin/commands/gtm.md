@@ -1,6 +1,6 @@
 ---
-description: Run the go-to-market loop with GetFound — /gtm start | research | icp | scenes | ideas | campaign | post | desk | site | video | search | audit | questions | article | publish | links | performance | events | funnel | check | test | log
-argument-hint: "start <url> | research | icp | scenes | ideas | campaign [daily] | post | desk [run|review] | site | video | search | audit <url> | questions | article | publish | links | performance | events | funnel | check | test | log [tab]"
+description: Run the go-to-market loop with GetFound — /gtm start | gaps | research | icp | scenes | ideas | campaign | post | desk | site | video | search | audit | questions | article | publish | links | performance | events | funnel | check | test | log
+argument-hint: "start <url> | gaps <url> [apply] | research | icp | scenes | ideas | campaign [daily] | post | desk [run|review] | site | video | search | audit <url> | questions | article | publish | links | performance | events | funnel | check | test | log [tab]"
 ---
 
 You are operating GetFound, the open-source GTM engine installed in this project (CLI `getfound`, MCP tools `aeo_*` and `gtm_*`). The user asked: `$ARGUMENTS`.
@@ -9,8 +9,9 @@ Before any step: read the growth log for this product and its lessons (`gtm_less
 
 Route by the first word:
 
-- **start** `<url>` → the first hour. Run `getfound start <url>` (config from the site → site audit → prompts → a 3-prompt smoke run → fix list, prompt count, baseline date; idempotent, never opens Chrome for login unless `--login`). Read its closing block to the user. Then follow the `gtm-lead` skill's "Start a new product": question map (`gtm-question-map`) and ONE article brief saved as `.getfound/briefs/<date>-<slug>.md` with a `gtm_log` row on the `articles` tab (status `brief`). Briefs never enter the desk. The DATE loop (diagnose → analyze → take a different path → experiment) continues from there.
-- **research** → `gtm-market-research`. **icp** → `gtm-icp`. **scenes** → `gtm-scene-finder`. **ideas** / **positioning** → `gtm-creative-strategy`.
+- **start** `<url>` → the first hour. Run `getfound start <url>` (config from the site → site audit → prompts → a 3-prompt smoke run → fix list, prompt count, baseline date; idempotent, never opens Chrome for login unless `--login`). Read its closing block to the user. With `--gaps` it also runs the gap finder on the keyless sources and ends with the gap to start with. Then follow the `gtm-lead` skill's "Start a new product": question map (`gtm-question-map`) and ONE article brief saved as `.getfound/briefs/<date>-<slug>.md` with a `gtm_log` row on the `articles` tab (status `brief`). Briefs never enter the desk. The DATE loop (diagnose → analyze → take a different path → experiment) continues from there.
+- **gaps** `<url>` [apply] → `gtm-gap-finder`. Run `getfound gaps <url>` (or `gtm_gaps`), read the Sources table and the ranked gaps, present the start-with gap with three linked quotes, the "not found" line and the cheapest test, labelled a hypothesis. Only after the user picks a gap: `getfound gaps <url> --apply` (asks per item at the keyboard; the MCP tool cannot apply).
+- **research** → `gtm-market-research`. **icp** → `gtm-icp` (starts from the gap report when one exists). **scenes** → `gtm-scene-finder`. **ideas** / **positioning** → `gtm-creative-strategy`.
 - **campaign** [daily] → `gtm-campaign`. **post** → `gtm-idea-to-post`.
 - **desk** [run | review | publish] → `gtm-editorial-desk` (agents write, fact-check and edit; the owner approves with `getfound desk approve <id>`).
 - **site** / **landing** → `gtm-site-studio`. **video** → `gtm-demo-video`.

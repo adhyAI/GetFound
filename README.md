@@ -38,18 +38,22 @@ In Claude Code: `/aeo` runs the measurement loop, `/gtm start <url>` runs the gr
 | "Why past numbers change" (answers stored once, config applied at read time) | same design; `getfound snapshot`, `getfound reanalyze` |
 | Diagnose a visibility drop (six questions) | `getfound diagnose`, plus the know/trust matrix and off-page order in the `aeo-diagnose` skill |
 | AI Marketer / Agents: weekly opportunities → briefs | `getfound recommend` (Claude), `/aeo weekly` |
-| REST API + MCP | library exports + `getfound-mcp` MCP server (27 tools) |
+| REST API + MCP | library exports + `getfound-mcp` MCP server (29 tools) |
 
 **Grow (GTM).** `/gtm start <url>` follows the DATE loop (Diagnose → Analyze → Take a different path → Experiment) and never starts with content.
 
 | Module | Skills (`/gtm …`) | Commands behind them |
 |---|---|---|
-| Audience map | `gtm-market-research`, `gtm-icp` | `getfound log add products` |
+| Audience map | `gtm-gap-finder`, `gtm-market-research`, `gtm-icp` | `getfound gaps <url> [--apply]`, `getfound log add products` |
 | Content engine | `gtm-scene-finder`, `gtm-creative-strategy`, `gtm-campaign`, `gtm-idea-to-post`, `gtm-editorial-desk` (agents `lens-writer`, `fact-checker`, `desk-editor`), `gtm-site-studio`, `gtm-demo-video` | `getfound desk list|queue|approve|status`, `getfound article check`, `getfound link` |
 | Search and AI answers | `gtm-search-lead`, `gtm-site-audit`, `gtm-question-map`, `gtm-article-writer`, `gtm-publish-index`, `gtm-link-earner`, `gtm-search-performance` (+ the `aeo-*` skills for measurement) | `getfound audit`, `getfound page-check`, `getfound questions rank`, `getfound performance`, `getfound citations` |
 | Campaign engine | `gtm-campaign`, `gtm-publish-check` | `getfound link --log`, `getfound log add content` |
 | Pipeline engine | `gtm-funnel-outreach`, `gtm-event-finder` | `getfound link`, `getfound log add events` |
 | Learning | `gtm-test-and-learn` | `getfound ab size|read`, `getfound lessons`, `getfound log add lessons` |
+
+### Find the gap first
+
+Picking an ideal customer is the hardest step after shipping, and the public web already holds the evidence. `getfound gaps <url>` reads the product's own site into a product card (what it does, what it does not, who pays), then collects complaints and "is there a tool that…" threads from Hacker News, Stack Exchange, GitHub issues on rival repos, Reddit, the App Store reviews of rivals and Google suggestions, plus 1–3 star reviews on G2, Capterra, Trustpilot and Product Hunt read through your own Chrome profile at human pace. Claude clusters the evidence into problems in buyers' words and judges fit from the product card only; code de-duplicates, verifies that every quoted id exists, and scores each cluster by evidence, source spread, recency, rivals blamed and fit, with every part printed. The report (`.getfound/reports/gaps-<host>-<date>.md`) links every quote, lists blocked sources as blocked, shows thin clusters without ranking them, names what was *not* found, and ends each gap with the cheapest test. A gap is a hypothesis until five conversations or one post confirm it. `getfound gaps <url> --apply` then turns the gap you choose into personas, topics and prompts, with a yes per item at the keyboard; `getfound start <url> --gaps` folds it into the first hour.
 
 The **editorial desk** is the one place with a hard rule in code: writer agents queue articles as `review`; the fact-checker and editor agents can send them back; only you, at the keyboard, run `getfound desk approve <id>`. The MCP tools cannot set `approved`, and `published` is refused without a prior approval.
 
@@ -101,6 +105,7 @@ GTM numbers follow the same honesty: search volume is **unknown** unless a sourc
 
 | Command | What it does |
 |---|---|
+| `getfound gaps <url> [--sources hn,stackexchange,github,reddit,appstore,suggest,g2,capterra,trustpilot,producthunt] [--max n] [--no-chrome] [--apply [--gap n] [--yes]]` | the gap finder: product card → public evidence → Claude clusters (quote ids verified) → code scores (evidence, spread, recency, rivals blamed, fit) → ranked report with every quote linked and a Sources table; `--apply` writes personas, topics and prompts from one gap after a yes per item. Evidence accumulates in `gtm_evidence`. |
 | `getfound audit <url> [--render] [--json]` | robots.txt (incl. which AI crawlers are blocked), sitemap, status + canonical of every sitemap URL, 60 pages read in depth; problems ranked reachable → one address → indexed → readable → distinct → useful, each with why and the exact fix; homepage read as a buyer. `--render` reads through Chrome for JavaScript sites. Saved to `.getfound/reports/`. |
 | `getfound page-check <urls…>` | three gates for a page you want AI to cite: fetched (robots for OAI-SearchBot/PerplexityBot/Claude-SearchBot/Googlebot, status, noindex, canonical), chosen (title, description, sources, date, author), lifted (one H1, specific headings, short first sentences, tables, numbers) |
 | `getfound questions rank <csv> [--log]` | buyer questions scored 2×fit + proof + win (+ demand); fit < 3 or proof < 2 = skip |
@@ -111,7 +116,7 @@ GTM numbers follow the same honesty: search volume is **unknown** unless a sourc
 | `getfound desk list|show|queue|approve|status` | the editorial desk queue; approval is yours alone |
 | `getfound link <url> --angle ABC --format post --variant a --source linkedin [--affiliate url] [--log piece]` | `utm_campaign=<product>-<yyyy>-<mm>`, `utm_content=<angle>-<format>-<version>-<mmdd>`, and the partner link carrying the same code as sub-id |
 
-All of them are also MCP tools (`gtm_site_audit`, `gtm_page_check`, `gtm_rank_questions`, `gtm_search_performance`, `gtm_ab_size`, `gtm_ab_read`, `gtm_article_check`, `gtm_log_add`, `gtm_log_list`, `gtm_lessons`, `gtm_desk_*`, `gtm_tracked_link`) and library exports. The `gtm:` section of `getfound.config.yaml` holds relationship and disclosure, markets, channels, tracking, lenses, voice cards, publishing target and words the brand never uses (see `examples/getfound.config.yaml`).
+All of them are also MCP tools (`gtm_gaps`, `gtm_gaps_read` (read-only; applying a gap is keyboard-only), `gtm_site_audit`, `gtm_page_check`, `gtm_rank_questions`, `gtm_search_performance`, `gtm_ab_size`, `gtm_ab_read`, `gtm_article_check`, `gtm_log_add`, `gtm_log_list`, `gtm_lessons`, `gtm_desk_*`, `gtm_tracked_link`) and library exports. The `gtm:` section of `getfound.config.yaml` holds relationship and disclosure, markets, channels, tracking, lenses, voice cards, publishing target and words the brand never uses (see `examples/getfound.config.yaml`).
 
 ## Four ways to run it
 
@@ -154,7 +159,7 @@ Day 0: `getfound start <url>` (or `/gtm start <url>` in Claude Code): a reviewed
 
 ## Data
 
-Everything lives in `./.getfound/`: `getfound.db` (SQLite via Node's built-in `node:sqlite`: executions, mentions, citations, claims, `gtm_log`, `desk_articles`), `screenshots/`, `reports/`, `briefs/`. Answers are immutable; derived rows are recomputable (`getfound reanalyze`). `getfound export --format json|csv|md`; `getfound log list <tab> --json` for a spreadsheet.
+Everything lives in `./.getfound/`: `getfound.db` (SQLite via Node's built-in `node:sqlite`: executions, mentions, citations, claims, `gtm_log`, `desk_articles`, `gtm_evidence`), `screenshots/`, `reports/`, `briefs/`. Answers are immutable; derived rows are recomputable (`getfound reanalyze`). `getfound export --format json|csv|md`; `getfound log list <tab> --json` for a spreadsheet.
 
 ## Library
 
@@ -169,32 +174,36 @@ const audit = await siteAudit("https://example.com", { max: 30 });
 ## Development
 
 ```
-pnpm i && pnpm build && pnpm test      # 66 tests, no network: formulas, statistics, run statuses and migrations, start chain, schedule entries, weekly page, GTM scoring, desk rules
-pnpm test:live                         # drives the real engines through the signed-in profile (needs a config and `getfound login`)
+pnpm i && pnpm build && pnpm test      # 98 tests, no network: formulas, statistics, run statuses and migrations, start chain, schedule entries, weekly page, GTM scoring, desk rules, gap finder (collectors on fixtures, fabricated quotes rejected, scoring, review reader, apply)
+pnpm test:live                         # drives the real engines and one review site through the signed-in profile (needs a config and `getfound login`)
 node dist/cli.js doctor --engines
 ```
 
 MIT. Metric definitions and the AEO operating loop follow publicly documented material from Profound (docs.tryprofound.com, university.tryprofound.com); the GTM playbooks are adapted from the LotosAI growth plugin, whose search skills were in turn informed by geo-seo-skills (zhuyansen, MIT), marketingskills (coreyhaines31, MIT), seo-aeo-agent-skills-tools (savenjudesajen, Apache-2.0) and seo-agent-skills (akootahq, MIT). GetFound is not affiliated with Profound. Legal notes in `gtm-publish-check` are general information, not legal advice.
 
-## Status & notes (v0.3.0, 2026-12-29)
+## Status & notes (v0.4.0, 2026-12-30)
 
-v0.3 is about trust and the first hour: every execution has an honest status and the run never overwrites a good answer with a failure; every visibility number carries a 95% interval and the smallest move the data could detect (`docs/statistics.md`); `getfound start <url>` runs the first hour end to end; `schedule --install` and `weekly` make it a habit. The design is in `docs/designs/getfound-v0-3.md`; deferred work is in `TODOS.md`.
+v0.4 adds the gap finder (`getfound gaps`): start from public evidence of pain instead of a guessed customer; the plan is in `docs/designs/getfound-v0-4.md` and the deferred items (Google Play reviews, the Product Hunt API, a weekly "new complaints" section) in `TODOS.md`. v0.3 is about trust and the first hour: every execution has an honest status and the run never overwrites a good answer with a failure; every visibility number carries a 95% interval and the smallest move the data could detect (`docs/statistics.md`); `getfound start <url>` runs the first hour end to end; `schedule --install` and `weekly` make it a habit. The design is in `docs/designs/getfound-v0-3.md`; deferred work is in `TODOS.md`.
 
 **Verified on this machine**
 - AEO loop on stored answers: `init` → `prompts add/import` → `ingest` → `dashboard`, `competitors`, `citations`, `prompts-report`, `diagnose`, `weekly`, `export`, `run --plan`, `doctor`; prompt generation and config proposal through the `claude` CLI.
 - GTM commands against real inputs: `audit https://cal.com` (33,911-URL sitemap, 150 status-checked, 12 read in depth, 68 s), `page-check` on live pages, `questions rank`, `performance`, `ab`, `article check`, `log`, `lessons`, `desk` (approval refused through MCP, published refused before approval), `link`.
-- 66 unit tests (status sequences, stop rules, no-overwrite upsert, v0.2 database migration, bootstrap intervals pinned to seeded values, injection fence, start chain with every failure row, schedule entries with hostile paths, weekly next-action order); MCP server lists 27 tools; `claude plugin validate` passes for the plugin and the marketplace.
+- 98 unit tests (status sequences, stop rules, no-overwrite upsert, v0.2 database migration, bootstrap intervals pinned to seeded values, injection fence, start chain with every failure row, schedule entries with hostile paths, weekly next-action order); MCP server lists 29 tools; `claude plugin validate` passes for the plugin and the marketplace.
 - Browser driver against live ChatGPT, Perplexity, Gemini and Claude: finds the input, types, submits, and correctly reports **blocked** when signed out.
+- Gap finder on a real site without a config (`gaps https://cal.com --sources hn,stackexchange,suggest`): ranked gaps with linked Hacker News quotes, Reddit reported `blocked` (HTTP 429), suggestions capped at 40; with a scratch config and the Chrome profile (`--sources g2,trustpilot --max 20`): 40 G2 and 52 Trustpilot items over 7 pages each, praise filtered, duplicates across pages removed, dates and ratings reported as unreadable when the page hides them.
+- The `claude` CLI is now launched without a shell on Windows (the npm shim is resolved to `cli.js`), which also fixes the analyze pipeline there; `cmd.exe` had mangled the `<answer-data>` fence.
 
 **Not yet verified — help wanted**
 - Answer / citation / fan-out selectors on the *signed-in* UIs of each engine (`pnpm test:live` and `getfound doctor --engines` are the checks); Google AI Mode and AI Overviews capture; API drivers with live keys; the installed schedule on macOS and Linux (rendered and unit-tested, not run).
 - `getfound audit --render` on a JavaScript-only site (code path shares the engine driver's Chrome session).
 - The demo-video scripts (`plugin/skills/gtm-demo-video/scripts`, Python + ffmpeg + a TTS model) were carried over, not re-run here.
+- Review-site selectors for Capterra and Product Hunt (G2 and Trustpilot were read live); `gaps --apply` end to end on a real config (unit-tested: proposal, per-item choices, snapshot, log row).
 
 **Known limitations**
 - The browser driver records the configured region label but cannot change where Chrome is located.
 - Prompt Volumes (panel-based demand data) is not reproducible without licensed panels; `questions rank` takes demand as an input you source.
 - The site audit is a tag tokenizer, not a browser, unless `--render` is used; "indexed" can only be confirmed in Search Console.
+- The gap finder reads public pages through your own browser profile at human pace, one tab at a time, and stores only short quotes with their links; it does not bypass login walls or captchas (those are reported as `blocked`). Google Play has no keyless review feed, so it is not a source.
 
 **Roadmap**
-v0.3: `getfound logs` (AI bot traffic from server/CDN logs with crawler verification), Slack alerts, single-file HTML report, Search Console API connector so `performance` needs no export. v0.4: FactCheck accuracy score against a knowledge base, more engines (Copilot, Grok, DeepSeek).
+v0.3: `getfound logs` (AI bot traffic from server/CDN logs with crawler verification), Slack alerts, single-file HTML report, Search Console API connector so `performance` needs no export. v0.5: FactCheck accuracy score against a knowledge base, more engines (Copilot, Grok, DeepSeek), a weekly "new complaints" section from `gtm_evidence`.

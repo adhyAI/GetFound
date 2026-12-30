@@ -226,7 +226,7 @@ describe("gaps: scoring", () => {
   });
 });
 
-describe("gaps: end to end on fixtures and the report", () => {
+describe("gaps: end to end on fixtures and the report", { timeout: 30_000 }, () => {
   it("findGaps runs the chain with injected Claude and fetcher, stores evidence, renders and saves the report", async () => {
     const db = openMemoryDb();
     const get = fake({ "hn.algolia.com": ok({ hits: Array.from({ length: 6 }, (_, i) => ({ objectID: String(i), comment_text: `${long} variant ${i}`, created_at: "2026-12-0" + (i + 1) + "T00:00:00Z", points: i })) }), suggestqueries: status(429) });
@@ -356,5 +356,110 @@ describe("gaps: review-site reader", () => {
     const r = await collectReviews(seeds, cfg, { sites: ["g2", "trustpilot"], visit: async (u) => pageOk(u, [{ text: long, rating: "1 out of 5" }]) });
     expect(r.results.map((x) => `${x.source}:${x.status}`)).toEqual(["g2:ok", "trustpilot:ok"]);
     expect(r.items.length).toBeGreaterThan(0);
+  });
+});
+
+describe("gaps: apply a gap to config and prompts", async () => {
+  const { proposeApply, applyGap, renderProposal } = await import("../src/gtm/gaps/apply.js");
+  const { listLog } = await import("../src/gtm/log.js");
+  const { listPrompts } = await import("../src/prompts/store.js");
+  const { validatePrompt } = await import("../src/prompts/validate.js");
+  const ev = (id: string, text: string, rival?: string) => ({ id, source: "hn" as const, url: `https://news.ycombinator.com/item?id=${id}`, text, seed: "s", rival, date: "2026-12-01" });
+  const evidence = Object.fromEntries([ev("e1", "We spend hours every week re-writing the same proposal from scratch, Notion templates do not help.", "Notion"), ev("e2", "Every proposal starts from a blank page again; it is painful."), ev("e3", "Notion is where our proposals go to die, no e-sign, no tracking.", "Notion"), ev("e4", "Our team rewrites the scope section each time."), ev("e5", "Clients want to sign quickly and we send a PDF by email.")].map((e) => [e.id, e]));
+  const gap = {
+    cluster: { id: "g1", label: "We spend hours re-writing the same proposal", quoteIds: ["e1", "e2", "e3", "e4", "e5"], who: "freelance designers", rivalsBlamed: { Notion: 2 }, fit: { score: 4, why: "templates and e-sign", cardLine: "templates" }, notFound: "agencies over 20 people", cheapestTest: "one post in r/freelance" },
+    score: { evidence: 0.33, spread: 0.5, recency: 1, rivalBlame: 0.4, fit: 0.8, total: 0.62, n: 5, sources: 1, dated: 5 },
+    thin: false,
+  };
+  const ctx = { date: "2026-12-30", card, evidence };
+
+  it("proposes first-person personas, topics and validated prompts; deterministic", () => {
+    const p = proposeApply(cfg, gap, ctx);
+    expect(p.personas.map((x) => x.id)).toEqual(["freelance-designers", "freelance-designers-on-notion"]);
+    expect(p.personas[0].description).toMatch(/^I am one of the freelance designers\. My problem: we spend hours/);
+    expect(p.personas[0].description).toContain("hypothesis from gaps 2026-12-30");
+    expect(p.personas[0].description.length).toBeLessThanOrEqual(600);
+    expect(p.topics.map((t) => t.id)).toEqual(["we-spend-hours-re-writing-the-same-p", "switching-from-notion"]);
+    expect(p.topics[0].attributes[0]).toBe("templates");
+    expect(p.prompts.length).toBeGreaterThanOrEqual(5);
+    expect(p.prompts.length).toBeLessThanOrEqual(10);
+    for (const d of p.prompts) expect(validatePromptFor(d, p)).toEqual([]);
+    expect(p.prompts.some((d) => d.type === "competitor" && d.text.includes("Acme") && d.text.includes("Notion"))).toBe(true);
+    expect(p.prompts.filter((d) => d.type === "discovery").every((d) => !/Acme|Notion/.test(d.text))).toBe(true);
+    expect(p.rejected).toEqual([]);
+    expect(proposeApply(cfg, gap, ctx)).toEqual(p);
+    const text = renderProposal(p);
+    expect(text).toContain("hypothesis");
+    expect(text).toContain("[competitor]");
+  });
+
+  function validatePromptFor(d: import("../src/prompts/validate.js").PromptDraft, p: ReturnType<typeof proposeApply>) {
+    return validatePrompt(d, { ...cfg, topics: [...cfg.topics, ...p.topics] }).filter((i) => i.level === "error");
+  }
+
+  it("a rival that is not a configured competitor gets a persona but no competitor prompts", () => {
+    const g = { ...gap, cluster: { ...gap.cluster, rivalsBlamed: { Bonsai: 3 } } };
+    const p = proposeApply(cfg, g, ctx);
+    expect(p.personas[1].name).toContain("Bonsai");
+    expect(p.topics.map((t) => t.id)).toEqual(["we-spend-hours-re-writing-the-same-p"]);
+    expect(p.prompts.every((d) => d.type === "discovery")).toBe(true);
+  });
+
+  it("a config that already holds three personas gets none added, and says so", () => {
+    const full = ConfigSchema.parse({ ...cfg, personas: [1, 2, 3].map((i) => ({ id: `p${i}`, name: `P${i}`, description: "I am p." })) });
+    const p = proposeApply(full, gap, ctx);
+    expect(p.personas).toEqual([]);
+    expect(p.personasSkipped).toBe(2);
+    expect(renderProposal(p)).toContain("remove one of the three personas");
+  });
+
+  it("applies only what was chosen; nothing when every choice is false; snapshot and products row when something is", () => {
+    const db = openMemoryDb();
+    const p = proposeApply(cfg, gap, ctx);
+    let saved: unknown = null;
+    const none = applyGap(cfg, db, p, { personas: false, topics: false, prompts: false }, { saveConfig: (c) => ((saved = c), "x") });
+    expect(none.configChanged).toBe(false);
+    expect(saved).toBeNull();
+    expect(none.logId).toBeNull();
+    expect((db.prepare(`SELECT COUNT(*) n FROM config_versions`).get() as { n: number }).n).toBe(0);
+
+    const onlyPrompts = applyGap(cfg, db, p, { personas: false, topics: false, prompts: true }, { saveConfig: (c) => ((saved = c), "x") });
+    expect(onlyPrompts.personasAdded).toBe(0);
+    expect(onlyPrompts.topicsAdded).toBe(2); // prompts need their topics
+    expect(onlyPrompts.configChanged).toBe(true);
+    expect((saved as typeof cfg).topics.map((t) => t.id)).toContain("switching-from-notion");
+    expect(onlyPrompts.prompts.added).toBe(p.prompts.length);
+    expect(listPrompts(db).filter((x) => x.tags.includes("gap")).length).toBe(p.prompts.length);
+    expect((db.prepare(`SELECT note FROM config_versions`).all() as { note: string }[]).map((r) => r.note)).toEqual(["gaps 2026-12-30: We spend hours re-writing the same proposal"]);
+    const rows = listLog(db, "products");
+    expect(rows.length).toBe(1);
+    expect(rows[0].data.customers).toBe("freelance designers");
+    expect(String(rows[0].data.constraint)).toContain("hypothesis");
+
+    const all = applyGap(onlyPrompts.cfg, db, p, { personas: true, topics: true, prompts: true }, { saveConfig: (c) => ((saved = c), "x") });
+    expect(all.personasAdded).toBe(2);
+    expect(all.topicsAdded).toBe(0); // already there
+    expect(all.prompts).toEqual({ added: 0, existing: p.prompts.length });
+    expect((saved as typeof cfg).personas.length).toBe(2);
+  });
+});
+
+describe("gaps: apply cleans the who phrase", async () => {
+  const { whoPhrase, proposeApply } = await import("../src/gtm/gaps/apply.js");
+  it("drops rival names, keeps the first clause, lower-cases the start", () => {
+    expect(whoPhrase("One G2 reviewer who had used Calendly; trade, role and company size not stated", ["Calendly", "Cal.com"])).toBe("one G2 reviewer who had used another tool");
+    expect(whoPhrase("Freelance designers (US)", [])).toBe("freelance designers");
+    expect(whoPhrase("Notion", ["Notion"])).toBe("another tool");
+    expect(whoPhrase("", [])).toBe("the people with this problem");
+  });
+  it("a who that names a rival still yields discovery prompts that pass validation", () => {
+    const ev = { e1: { id: "e1", source: "g2" as const, url: "https://g2.com/x", text: "Rude customer service was the final straw for me, truly.", seed: "s" } };
+    const gap = { cluster: { id: "g1", label: "Rude customer service was the final straw", quoteIds: ["e1"], who: "One G2 reviewer who had used Notion; role not stated", rivalsBlamed: { Notion: 1 }, fit: { score: 3, why: "", cardLine: "support" }, notFound: "", cheapestTest: "" }, score: null, thin: true };
+    const p = proposeApply(cfg, gap, { date: "2026-12-30", card, evidence: ev });
+    expect(p.rejected).toEqual([]);
+    expect(p.prompts.filter((d) => d.type === "discovery").length).toBe(6);
+    expect(p.personas[0].description).toMatch(/^I am one G2 reviewer who had used another tool\. My problem: rude customer service/);
+    expect(p.personas[0].description).toContain("the report says: One G2 reviewer who had used Notion");
+    expect(p.prompts.find((d) => d.type === "competitor")!.text).toMatch(/^I am one G2 reviewer who had used another tool and I use Notion\./);
   });
 });

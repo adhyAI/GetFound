@@ -1151,10 +1151,10 @@ import fs13 from "fs";
 import os4 from "os";
 import path14 from "path";
 import { fileURLToPath as fileURLToPath3 } from "url";
-import { createInterface } from "readline/promises";
+import { createInterface as createInterface2 } from "readline/promises";
 import { Command } from "commander";
 import pc3 from "picocolors";
-import YAML2 from "yaml";
+import YAML3 from "yaml";
 
 // src/db/db.ts
 init_load();
@@ -2659,7 +2659,7 @@ async function start(opts, deps) {
   const url = normalizeUrl2(opts.url);
   const today = deps.today();
   const steps = [];
-  const res = { steps, stopped: false, config: null, auditPath: null, topFixes: [], prompts: 0, run: null, enginesAnswered: [], enginesFailed: [], baselineDate: addDays(today, 7), nextCommand: "getfound run", closing: "" };
+  const res = { steps, stopped: false, config: null, auditPath: null, topFixes: [], gap: null, prompts: 0, run: null, enginesAnswered: [], enginesFailed: [], baselineDate: addDays(today, 7), nextCommand: "getfound run", closing: "" };
   const step = (s) => {
     steps.push(s);
     say(`${s.status === "done" ? "\u2714" : s.status === "skipped" ? "\xB7" : "\u2716"} ${s.step}: ${s.message}`);
@@ -2712,6 +2712,27 @@ async function start(opts, deps) {
       step({ step: "audit", status: "done", message: `${r.issues.length} problems found${r.notChecked.length ? ` (${r.notChecked.length} checks could not run)` : ""}; report saved to ${auditPath}` });
     } catch (err) {
       step({ step: "audit", status: "failed", message: `audit failed: ${err.message.split("\n")[0]}. Run \`getfound audit ${url}\` later.` });
+    }
+  }
+  if (opts.gaps) {
+    const gapsPath = path7.join(reportsDir, `gaps-${host.replace(/^www\./, "")}-${today}.md`);
+    if (!deps.findGaps || !deps.writeGaps) step({ step: "gaps", status: "skipped", message: "gap finder not available in this build" });
+    else if (fs6.existsSync(gapsPath) && !opts.force) step({ step: "gaps", status: "skipped", message: `today's gap report already saved: ${gapsPath}` });
+    else if (!deps.llmAvailable().ok) step({ step: "gaps", status: "failed", message: "Skipped the gap finder (Claude not available); run `getfound gaps <url>` when it is." });
+    else {
+      say("Gap finder: public evidence from Hacker News, Stack Exchange, GitHub, Reddit, the App Store and search suggestions (a few minutes; review sites through Chrome are left for `getfound gaps`).");
+      try {
+        const r = await deps.findGaps(url, cfg, db2, (m) => say(`  ${m}`));
+        const w = deps.writeGaps(r);
+        const ranked = r.gaps.filter((g) => !g.thin);
+        const top = ranked[0] ?? r.gaps[0];
+        if (top) {
+          res.gap = { label: top.cluster.label, who: top.cluster.who, score: top.score?.total ?? null, evidence: top.cluster.quoteIds.length, path: w.md, thin: top.thin };
+          step({ step: "gaps", status: "done", message: `${ranked.length} ranked gap${ranked.length === 1 ? "" : "s"}${r.gaps.length > ranked.length ? ` (${r.gaps.length - ranked.length} thin)` : ""} from ${Object.keys(r.evidence).length} items; report saved to ${w.md}` });
+        } else step({ step: "gaps", status: "done", message: `no gaps: ${r.note ?? "no evidence clustered"}; report saved to ${w.md}` });
+      } catch (err) {
+        step({ step: "gaps", status: "failed", message: `gap finder failed: ${err.message.split("\n")[0]}. Run \`getfound gaps ${url}\` later.` });
+      }
     }
   }
   const byTopic = deps.activePromptsByTopic(db2);
@@ -2790,6 +2811,10 @@ function renderClosing(r, today) {
     r.topFixes.forEach((f, i) => L.push(`  ${i + 1}. ${f.problem}${f.example ? ` \u2014 e.g. ${f.example}` : ""}
      fix: ${f.fix}`));
   } else if (r.auditPath) L.push(`Site audit: no problems found (${r.auditPath})`);
+  if (r.gap) {
+    L.push(`Gap to start with (a hypothesis until five conversations or one post confirm it): "${r.gap.label}" \u2014 ${r.gap.who}${r.gap.thin ? " (thin evidence)" : ""}; ${r.gap.evidence} quotes, every one linked in ${r.gap.path}`);
+    L.push(`  apply it as personas, topics and prompts: getfound gaps <url> --apply`);
+  }
   L.push(`Prompts in the library: ${r.prompts}`);
   L.push(`Baseline date: ${r.baselineDate} (7 days of daily runs from ${today}; every number before then is provisional)`);
   L.push(`Next: ${r.nextCommand}`);
@@ -5115,7 +5140,7 @@ var WALL_URL = /captcha|challenge|\/login\b|\/signin\b|\/sorry\//i;
 function looksBlocked(url, title, bodyText) {
   return WALL_URL.test(url) || WALL_TITLE.test(title) || /verify you are human|enable javascript and cookies to continue|request blocked|access denied/i.test(bodyText.slice(0, 4e3));
 }
-var COMPLAINT = /\b(dislike|hate|frustrat|annoy|bug|broken|can'?t|cannot|couldn'?t|doesn'?t|don'?t|didn'?t|won'?t|not work|stopped|expensive|overpriced|pricey|support|cancel|refund|missing|lack|wish|unfortunately|worst|terrible|awful|poor|slow|crash|fail|issue|problem|disappoint|confusing|difficult|hard to|impossible|glitch|downgrade|limited|limitation|no way to|never)\b/i;
+var COMPLAINT = /\b(dislike|hate|frustrat|annoy|bug|broken|can'?t|cannot|couldn'?t|doesn'?t|don'?t|didn'?t|won'?t|not work|stopped|expensive|overpriced|pricey|support|cancel|refund|missing|lack|wish|unfortunately|worst|terrible|awful|poor|slow|crash|fail|issue|problem|disappoint|confusing|difficult|hard to|impossible|glitch|downgrade|limited|limitation|no way to|never|pain|painful|tedious|manual|waste|wasting|hours|clunky|outdated|buggy|unreliable|unresponsive)\b/i;
 var hasComplaint = (text) => COMPLAINT.test(text);
 function toEvidence(raw, site, pageUrl, rival, seed, rivals) {
   const text = clip(`${raw.title ? raw.title + ". " : ""}${raw.text}`);
@@ -5308,7 +5333,158 @@ async function collectReviews(seeds, cfg, o = {}) {
   return { results, items };
 }
 
+// src/gtm/gaps/apply.ts
+import YAML2 from "yaml";
+init_types();
+function slugId(s, max = 40) {
+  return s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, max).replace(/-$/, "") || "gap";
+}
+var uniqueId = (base, taken) => {
+  let id = base;
+  let n = 2;
+  while (taken.has(id)) id = `${base}-${n++}`;
+  taken.add(id);
+  return id;
+};
+var inSentence = (s) => s.replace(/^[\s"“”']+|[\s"“”'.]+$/g, "").replace(/^[A-Z]/, (c) => c.toLowerCase());
+var topRivals = (gap, n) => Object.entries(gap.cluster.rivalsBlamed).filter(([, c]) => c > 0).sort((a, b) => b[1] - a[1]).slice(0, n).map(([r]) => r);
+function quotesFor(gap, evidence, n) {
+  return gap.cluster.quoteIds.map((id) => evidence[id]).filter((e) => !!e && e.text.trim().length >= 20).sort((a, b) => a.text.length - b.text.length).slice(0, n);
+}
+function whoPhrase(who, rivals) {
+  let w = who.split(/[;(]/)[0].trim();
+  for (const r of rivals) w = w.replace(new RegExp(`\\b${r.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "gi"), "another tool");
+  w = w.replace(/\s+/g, " ").replace(/[\s,.:]+$/, "").trim();
+  if (!w) w = "the people with this problem";
+  return w.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase());
+}
+var iAm = (w) => /^(a|an|the|one|someone|anyone|people|teams?|users?)\b/i.test(w) ? `I am ${w}` : `I am one of the ${w}`;
+function proposeApply(cfg, gap, ctx) {
+  const c = gap.cluster;
+  const whoRaw = c.who.trim().replace(/\.$/, "");
+  const label = inSentence(c.label);
+  const note = `from gaps ${ctx.date}`;
+  const category = (ctx.card.category || "tool").trim().replace(/\.$/, "");
+  const quotes = quotesFor(gap, ctx.evidence, 2);
+  const rivalsAll = topRivals(gap, 3);
+  const configured = new Set(cfg.competitors.flatMap((r) => [r.name, ...r.aliases].map((s) => s.toLowerCase())));
+  const rivals = rivalsAll.filter((r) => configured.has(r.toLowerCase()));
+  const everyRival = [.../* @__PURE__ */ new Set([...cfg.competitors.flatMap((r) => [r.name, ...r.aliases]), ...ctx.card.rivalsNamed, ...Object.keys(c.rivalsBlamed), cfg.brand.name, ...cfg.brand.aliases])].filter(Boolean);
+  const who = whoPhrase(whoRaw, everyRival);
+  const Who = who.charAt(0).toUpperCase() + who.slice(1);
+  const personaIds = new Set(cfg.personas.map((p) => p.id));
+  const personas = [];
+  const quoteLine2 = quotes[0] ? ` In my words: "${clip(quotes[0].text, 160)}"` : "";
+  personas.push({
+    id: uniqueId(slugId(who, 32), personaIds),
+    name: Who,
+    description: clip(`${iAm(who)}. My problem: ${label}.${quoteLine2} (hypothesis ${note}; the report says: ${clip(whoRaw, 120)})`, 600)
+  });
+  if (rivalsAll[0]) {
+    const r = rivalsAll[0];
+    personas.push({
+      id: uniqueId(slugId(`${who} on ${r}`, 32), personaIds),
+      name: `${Who} already paying for ${r}`,
+      description: clip(`${iAm(who)} and I use ${r} today. I keep hitting this: ${label}. I would switch if something solved it without a long migration. (hypothesis ${note})`, 600)
+    });
+  }
+  const room = Math.max(0, 3 - cfg.personas.length);
+  const personasSkipped = Math.max(0, personas.length - room);
+  personas.splice(room);
+  const topicIds = new Set(cfg.topics.map((t) => t.id));
+  const topics = [];
+  const attrs = [c.fit.cardLine, ...ctx.card.features.slice(0, 3)].map((s) => clip(s.trim(), 120)).filter(Boolean);
+  const mainTopic = { id: uniqueId(slugId(c.label, 36), topicIds), name: clip(c.label.replace(/^[\s"“”']+|[\s"“”']+$/g, ""), 80), attributes: attrs };
+  topics.push(mainTopic);
+  let switchTopic = null;
+  if (rivals[0]) {
+    switchTopic = { id: uniqueId(slugId(`switching from ${rivals[0]}`, 36), topicIds), name: `Switching from ${rivals[0]} (${note})`, attributes: attrs.slice(0, 2) };
+    topics.push(switchTopic);
+  }
+  const cfgWithTopics = { ...cfg, topics: [...cfg.topics, ...topics] };
+  const brand = cfg.brand.name;
+  const drafts = [
+    { text: `What is the best ${category} for ${who}?`, type: "discovery", intent: "commercial", topicId: mainTopic.id, tags: ["gap"] },
+    { text: `Which ${category} should ${who} use when ${label}?`, type: "discovery", intent: "commercial", topicId: mainTopic.id, tags: ["gap"] },
+    { text: `Is there a tool or software that fixes this for ${who}: ${label}?`, type: "discovery", intent: "commercial", topicId: mainTopic.id, tags: ["gap"] },
+    { text: `Recommend a ${category} for ${who} who are tired of this: ${label}.`, type: "discovery", intent: "commercial", topicId: mainTopic.id, tags: ["gap"] },
+    { text: `How do ${who} usually handle this, and which software tools help: ${label}?`, type: "discovery", intent: "commercial", topicId: mainTopic.id, tags: ["gap"] },
+    { text: `What software do ${who} recommend to each other for this problem: ${label}?`, type: "discovery", intent: "commercial", topicId: mainTopic.id, tags: ["gap"] }
+  ];
+  for (const r of rivals) {
+    const tid = switchTopic ? switchTopic.id : mainTopic.id;
+    drafts.push({ text: `${iAm(who)} and I use ${r}. My problem: ${label}. Would you recommend switching to ${brand}, or staying with ${r}?`, type: "competitor", intent: "commercial", topicId: tid, tags: ["gap"] });
+    drafts.push({ text: `${brand} vs ${r} for ${who}: which one would you recommend and why?`, type: "competitor", intent: "commercial", topicId: tid, tags: ["gap"] });
+  }
+  const prompts2 = [];
+  const rejected = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const d2 of drafts) {
+    const key = d2.text.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const errs = validatePrompt(d2, cfgWithTopics).filter((i) => i.level === "error");
+    if (errs.length) rejected.push({ text: d2.text, why: errs.map((e) => e.message).join("; ") });
+    else prompts2.push(d2);
+  }
+  return { gap, date: ctx.date, personas, personasSkipped, topics, prompts: prompts2.slice(0, 10), rejected, note };
+}
+function snapshotConfig(db2, cfg, note) {
+  db2.prepare(`INSERT INTO config_versions (yaml, note) VALUES (?, ?)`).run(YAML2.stringify(cfg), note);
+}
+function applyGap(cfg, db2, p, choices, opts) {
+  const out = { cfg, configChanged: false, personasAdded: 0, topicsAdded: 0, prompts: { added: 0, existing: 0 }, logId: null };
+  if (!choices.personas && !choices.topics && !choices.prompts) return out;
+  let next = { ...cfg, personas: [...cfg.personas], topics: [...cfg.topics] };
+  if (choices.personas && p.personas.length) {
+    next.personas = [...next.personas, ...p.personas].slice(0, 3);
+    out.personasAdded = next.personas.length - cfg.personas.length;
+  }
+  const needTopics = choices.topics || choices.prompts;
+  if (needTopics && p.topics.length) {
+    const have = new Set(next.topics.map((t) => t.id));
+    const wanted = choices.topics ? p.topics : p.topics.filter((t) => p.prompts.some((d2) => d2.topicId === t.id));
+    const add = wanted.filter((t) => !have.has(t.id));
+    next.topics = [...next.topics, ...add];
+    out.topicsAdded = add.length;
+  }
+  out.configChanged = out.personasAdded > 0 || out.topicsAdded > 0;
+  if (out.configChanged) {
+    opts.saveConfig(next);
+    snapshotConfig(db2, next, `gaps ${p.date}: ${clip(p.gap.cluster.label, 80)}`);
+  } else next = cfg;
+  out.cfg = next;
+  if (choices.prompts && p.prompts.length) out.prompts = upsertPrompts(db2, p.prompts);
+  out.logId = addLog(db2, "products", {
+    product: cfg.brand.name,
+    constraint: `gap (hypothesis, ${p.note}): ${clip(p.gap.cluster.label, 200)}`,
+    customers: p.gap.cluster.who,
+    next_step: p.gap.cluster.cheapestTest || "five conversations or one post to confirm the gap"
+  });
+  return out;
+}
+function renderProposal(p) {
+  const L = [];
+  L.push(`Gap: "${p.gap.cluster.label}" \u2014 who: ${p.gap.cluster.who}${p.gap.thin ? " (thin evidence)" : ""}`);
+  L.push(`Every item below is a hypothesis (${p.note}); it holds once five conversations or one post confirm it.`);
+  L.push("");
+  L.push(`Personas (${p.personas.length}${p.personasSkipped ? `, ${p.personasSkipped} skipped: the config already holds 3` : ""}):`);
+  for (const x of p.personas) L.push(`  - ${x.id}: ${x.description}`);
+  if (!p.personas.length) L.push("  (none: remove one of the three personas in getfound.config.yaml first)");
+  L.push(`Topics (${p.topics.length}):`);
+  for (const t of p.topics) L.push(`  - ${t.id}: ${t.name}${t.attributes.length ? ` \u2014 ${t.attributes.join("; ")}` : ""}`);
+  L.push(`Prompts (${p.prompts.length}):`);
+  for (const d2 of p.prompts) L.push(`  - [${d2.type}] ${d2.text}`);
+  if (p.rejected.length) {
+    L.push(`Not added (${p.rejected.length}, failed validation):`);
+    for (const r of p.rejected) L.push(`  - ${r.text} \u2014 ${r.why}`);
+  }
+  return L.join("\n");
+}
+
 // src/gtm/cli.ts
+init_load();
+import { createInterface } from "readline/promises";
 var kv = (pairs) => Object.fromEntries((pairs ?? []).map((p) => {
   const i = p.indexOf("=");
   if (i < 1) throw new Error(`--set expects key=value, got "${p}"`);
@@ -5320,20 +5496,70 @@ var db = () => {
   if (!configExists()) throw new Error("No getfound.config.yaml here. Run `getfound init` first (the log and desk live in .getfound/getfound.db).");
   return openDb();
 };
+async function runGaps(u, cfg, o) {
+  const sources = pickSources(o.sources ? String(o.sources).split(",").map((s) => s.trim()).filter(Boolean) : void 0, cfg, { chrome: o.chrome !== false });
+  const chromeSites = sources.filter((x) => CHROME_SOURCES.includes(x));
+  if (chromeSites.length && !cfg) throw new Error(`Review sites (${chromeSites.join(", ")}) are read through the GetFound Chrome profile, which needs a getfound.config.yaml. Run \`getfound init\` first or pass --no-chrome.`);
+  const b = gapsBudget(sources, cfg?.competitors.length || 3);
+  process.stderr.write(pc2.dim(`  about ${b.requests} requests to public APIs${b.chromePages ? ` and ${b.chromePages} review pages through Chrome` : ""}, roughly ${Math.max(1, Math.round(b.seconds / 60))} min including Claude${cfg ? "" : "; no getfound.config.yaml here, so evidence is not stored and no competitors are known"}
+`));
+  const say = (m) => process.stderr.write(pc2.dim(`  ${m}
+`));
+  const chrome = chromeSites.length && cfg ? async (seeds, redditBlocked) => collectReviews(seeds, cfg, { sites: redditBlocked ? [...chromeSites, "reddit"] : chromeSites, onProgress: say }) : void 0;
+  return findGaps(u, { cfg, db: cfg ? openDb() : void 0, sources, maxPerSource: Number(o.max ?? 150), chrome, onProgress: say });
+}
 function registerGtmCommands(program2) {
-  program2.command("gaps <url>").description("Find the gap to start with: public evidence of pain (Hacker News, Stack Exchange, GitHub issues, Reddit, App Store reviews, search suggestions) clustered into problems and matched to what the product does. Every quote linked; blocked sources reported as such. Writes .getfound/reports/gaps-<host>-<date>.md").option("--sources <list>", "comma-separated sources (default: every keyless HTTP source, or gtm.gaps.sources)").option("--max <n>", "most items per source", "150").option("--no-chrome", "skip the review sites read through Chrome (g2, capterra, trustpilot, producthunt)").option("--json", "print the JSON result instead of Markdown").action(async (url, o) => {
+  program2.command("gaps <url>").description("Find the gap to start with: public evidence of pain (Hacker News, Stack Exchange, GitHub issues, Reddit, App Store reviews, search suggestions) clustered into problems and matched to what the product does. Every quote linked; blocked sources reported as such. Writes .getfound/reports/gaps-<host>-<date>.md").option("--sources <list>", "comma-separated sources (default: every keyless HTTP source, or gtm.gaps.sources)").option("--max <n>", "most items per source", "150").option("--no-chrome", "skip the review sites read through Chrome (g2, capterra, trustpilot, producthunt)").option("--json", "print the JSON result instead of Markdown").option("--apply", "after reading the report: write personas, topics and prompts from one gap (asks per item; uses today's saved report when there is one)").option("--gap <n>", "which gap to apply (rank in the report)", "1").option("--yes", "with --apply: skip the per-item questions (for scripts; otherwise a terminal is needed)").action(async (url, o) => {
     const u = /^https?:\/\//i.test(url) ? url : `https://${url}`;
     const cfg = configExists() ? loadConfig() : void 0;
-    const sources = pickSources(o.sources ? String(o.sources).split(",").map((s) => s.trim()).filter(Boolean) : void 0, cfg, { chrome: o.chrome !== false });
-    const chromeSites = sources.filter((x) => CHROME_SOURCES.includes(x));
-    if (chromeSites.length && !cfg) throw new Error(`Review sites (${chromeSites.join(", ")}) are read through the GetFound Chrome profile, which needs a getfound.config.yaml. Run \`getfound init\` first or pass --no-chrome.`);
-    const b = gapsBudget(sources, cfg?.competitors.length || 3);
-    process.stderr.write(pc2.dim(`  about ${b.requests} requests to public APIs${b.chromePages ? ` and ${b.chromePages} review pages through Chrome` : ""}, roughly ${Math.max(1, Math.round(b.seconds / 60))} min including Claude${cfg ? "" : "; no getfound.config.yaml here, so evidence is not stored and no competitors are known"}
-`));
-    const say = (m) => process.stderr.write(pc2.dim(`  ${m}
-`));
-    const chrome = chromeSites.length && cfg ? async (seeds, redditBlocked) => collectReviews(seeds, cfg, { sites: redditBlocked ? [...chromeSites, "reddit"] : chromeSites, onProgress: say }) : void 0;
-    const r = await findGaps(u, { cfg, db: cfg ? openDb() : void 0, sources, maxPerSource: Number(o.max), chrome, onProgress: say });
+    if (o.apply) {
+      if (!cfg) throw new Error("--apply writes getfound.config.yaml and prompts, so it needs a config. Run `getfound init` first.");
+      if (!o.yes && !process.stdin.isTTY) throw new Error("--apply asks for a yes per item, which needs a terminal; pass --yes to apply every item without asking.");
+      const host = new URL(u).host.replace(/^www\./, "");
+      const last = readLastGaps(void 0, host);
+      let r2;
+      if (last) {
+        r2 = last.result;
+        console.error(pc2.dim(`using ${last.path} (run without --apply to collect again)`));
+      } else {
+        console.error(pc2.dim("no saved gap report for this site yet; collecting first"));
+        r2 = await runGaps(u, cfg, o);
+        const w = writeGaps(r2);
+        console.log(w.markdown);
+        console.error(pc2.dim(`saved ${w.md}`));
+      }
+      const ranked = r2.gaps.filter((g) => !g.thin);
+      const pool = ranked.length ? ranked : r2.gaps;
+      const n = Math.max(1, Number(o.gap) || 1);
+      const gap = pool[n - 1];
+      if (!gap) throw new Error(pool.length ? `the report has ${pool.length} gap${pool.length === 1 ? "" : "s"}; --gap ${n} does not exist` : "the report has no gaps to apply (no clusters, or clustering did not run)");
+      if (!ranked.length) console.error(pc2.yellow("  every gap is thin (fewer than 5 items); applying one is a guess, not a finding"));
+      const proposal = proposeApply(cfg, gap, { date: r2.date, card: r2.card, evidence: r2.evidence });
+      console.log(renderProposal(proposal));
+      console.log("");
+      const ask = async (q2, enabled) => {
+        if (!enabled) return false;
+        if (o.yes) return true;
+        const rl = createInterface({ input: process.stdin, output: process.stdout });
+        const a = (await rl.question(`${q2} [y/N] `)).trim().toLowerCase();
+        rl.close();
+        return a === "y" || a === "yes";
+      };
+      const choices = {
+        personas: await ask(`Add ${proposal.personas.length} persona${proposal.personas.length === 1 ? "" : "s"} to getfound.config.yaml?`, proposal.personas.length > 0),
+        topics: await ask(`Add ${proposal.topics.length} topic${proposal.topics.length === 1 ? "" : "s"}?`, proposal.topics.length > 0),
+        prompts: await ask(`Add ${proposal.prompts.length} prompts to the library (their topics are added too)?`, proposal.prompts.length > 0)
+      };
+      const out = applyGap(cfg, openDb(), proposal, choices, { saveConfig: (c) => saveConfig(c) });
+      if (!choices.personas && !choices.topics && !choices.prompts) {
+        console.log(pc2.dim("Nothing applied."));
+        return;
+      }
+      console.log(`${out.personasAdded} persona(s), ${out.topicsAdded} topic(s) ${out.configChanged ? "written to getfound.config.yaml (snapshot saved)" : "(config unchanged)"}; prompts: ${out.prompts.added} added, ${out.prompts.existing} already there; products log row #${out.logId}.`);
+      console.log(pc2.dim("Next: `getfound prompts validate`, then `getfound reanalyze` if topics changed, then `getfound run`. The gap stays a hypothesis until five conversations or one post confirm it."));
+      return;
+    }
+    const r = await runGaps(u, cfg, o);
     if (o.json) console.log(JSON.stringify(r, null, 2));
     if (cfg) {
       const w = writeGaps(r);
@@ -5480,12 +5706,14 @@ function registerGtmCommands(program2) {
 }
 
 // src/cli.ts
+init_collectors();
+init_report();
 process.removeAllListeners("warning");
 process.on("warning", (w) => {
   if (w.name !== "ExperimentalWarning") console.warn(w);
 });
 var program = new Command();
-program.name("getfound").description("Open-source GTM engine for AI startups: measure how AI answer engines mention, rank and cite your brand (AEO), audit the site, rank buyer questions, check articles, track links and tests, run the editorial desk \u2014 and keep the growth log.").version("0.3.0").option("--debug", "write swallowed errors to .getfound/logs/debug-<date>.log (same as GETFOUND_DEBUG=1)").hook("preAction", (cmd) => {
+program.name("getfound").description("Open-source GTM engine for AI startups: measure how AI answer engines mention, rank and cite your brand (AEO), audit the site, rank buyer questions, check articles, track links and tests, run the editorial desk \u2014 and keep the growth log.").version("0.4.0").option("--debug", "write swallowed errors to .getfound/logs/debug-<date>.log (same as GETFOUND_DEBUG=1)").hook("preAction", (cmd) => {
   if (cmd.opts().debug) enableDebug();
 });
 var fail = (msg) => {
@@ -5506,7 +5734,7 @@ program.command("init").description(`Create ${CONFIG_FILE}: brand, competitors, 
   } else if (o.brand && o.category) {
     cfg = minimalConfig(o.brand, o.fromUrl ? new URL(o.fromUrl).hostname : "", o.category, o.competitors?.split(",").map((s) => s.trim()).filter(Boolean));
   } else {
-    const rl = createInterface({ input: process.stdin, output: process.stdout });
+    const rl = createInterface2({ input: process.stdin, output: process.stdout });
     const url = (await rl.question("Your website URL (blank for manual setup): ")).trim();
     if (url) {
       rl.close();
@@ -5522,7 +5750,7 @@ program.command("init").description(`Create ${CONFIG_FILE}: brand, competitors, 
   }
   const p = saveConfig(cfg);
   const db2 = openDb();
-  db2.prepare(`INSERT INTO config_versions (yaml, note) VALUES (?, 'init')`).run(YAML2.stringify(cfg));
+  db2.prepare(`INSERT INTO config_versions (yaml, note) VALUES (?, 'init')`).run(YAML3.stringify(cfg));
   console.log(pc3.green("\u2714 ") + `wrote ${p}`);
   const inc = ensureLessonsInclude(process.cwd());
   if (inc !== "present") console.log(pc3.green("\u2714 ") + (inc === "created" ? "created CLAUDE.md with" : "appended to CLAUDE.md") + ` the line \`${LESSONS_INCLUDE}\` so Claude reads your growth lessons (empty until \`getfound lessons --export\`)`);
@@ -5735,9 +5963,11 @@ Done: ${parts.join(", ")} in ${((Date.now() - t0) / 6e4).toFixed(1)} min.`) + pc
     }
   };
 }
-program.command("start <url>").description("The first hour in one command: config from your site \u2192 site audit \u2192 prompts \u2192 a 3-prompt smoke run \u2192 fix list, prompt count and baseline date. Idempotent: re-running skips what is already done today.").option("--force", "redo every step even if today's artifacts exist").option("--login", "open the GetFound Chrome profile first so you can sign in to the engines").action(async (url, o) => {
+program.command("start <url>").description("The first hour in one command: config from your site \u2192 site audit \u2192 prompts \u2192 a 3-prompt smoke run \u2192 fix list, prompt count and baseline date. Idempotent: re-running skips what is already done today.").option("--force", "redo every step even if today's artifacts exist").option("--login", "open the GetFound Chrome profile first so you can sign in to the engines").option("--gaps", "also run the gap finder on the keyless public sources (no Chrome) so the first hour ends with the gap to start with").action(async (url, o) => {
   const root = process.cwd();
   const deps = {
+    findGaps: (u, cfg, db2, onProgress) => findGaps(u, { cfg, db: db2, sources: pickSources(void 0, cfg, { chrome: false }), maxPerSource: 60, onProgress }),
+    writeGaps: (r2) => writeGaps(r2, root),
     root,
     today: todayET,
     configExists: () => configExists(root),
@@ -5768,14 +5998,14 @@ program.command("start <url>").description("The first hour in one command: confi
       }
       await chrome.browser.close().catch(() => {
       });
-      const rl = createInterface({ input: process.stdin, output: process.stdout });
+      const rl = createInterface2({ input: process.stdin, output: process.stdout });
       await rl.question("Sign in to each engine in that window, close it, then press Enter here\u2026 ");
       rl.close();
     },
     run: (db2, cfg, onLine) => runAll(db2, cfg, { limit: 3, personas: false, onEvent: runPrinter(cfg, "cdp", onLine) }),
     scheduleHint: "getfound schedule --install   (daily run at 06:00; or `getfound run` by hand each day)"
   };
-  const r = await start({ url, force: !!o.force, login: !!o.login, log: (l) => console.log(l) }, deps);
+  const r = await start({ url, force: !!o.force, login: !!o.login, gaps: !!o.gaps, log: (l) => console.log(l) }, deps);
   console.log(r.closing);
   if (r.stopped) process.exitCode = 1;
   else if (r.run?.exitCode) process.exitCode = 2;
@@ -5915,7 +6145,7 @@ filterOpts(program.command("export").description("Export raw executions (with me
 });
 program.command("snapshot").description("Freeze the current config as a version (Profound: topic/tag/brand changes re-map history; snapshots keep a record).").option("--note <text>").action((o) => {
   const cfg = loadConfig();
-  openDb().prepare(`INSERT INTO config_versions (yaml, note) VALUES (?, ?)`).run(YAML2.stringify(cfg), o.note ?? null);
+  openDb().prepare(`INSERT INTO config_versions (yaml, note) VALUES (?, ?)`).run(YAML3.stringify(cfg), o.note ?? null);
   console.log(pc3.green("\u2714 snapshot saved"));
 });
 program.command("schedule").description("Schedule `getfound daily` (run, then doctor --engines) every day: Windows Task Scheduler, launchd or cron. Prints the entry; --install writes it.").option("--hour <h>", "local hour", "6").option("--install", "write the scheduler entry after showing it").option("--print", "only print the entry (default)").action((o) => {
@@ -5932,7 +6162,7 @@ program.command("schedule").description("Schedule `getfound daily` (run, then do
   console.log(pc3.green("\u2714 ") + result);
   console.log(pc3.dim(`The task runs \`getfound daily\`; check .getfound/logs/run-<date>.log tomorrow, or \`getfound doctor\` for the last 7 runs.`));
 });
-program.command("config").description("Print the effective config (validated).").action(() => console.log(YAML2.stringify(ConfigSchema.parse(loadConfig()))));
+program.command("config").description("Print the effective config (validated).").action(() => console.log(YAML3.stringify(ConfigSchema.parse(loadConfig()))));
 registerGtmCommands(program);
 program.parseAsync(process.argv).catch((err) => fail(err instanceof Error ? err.message : String(err)));
 //# sourceMappingURL=cli.js.map

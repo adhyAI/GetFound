@@ -13,7 +13,7 @@ Read its solution pages, case studies, ads, job posts, integrations and pricing.
 
 ## 2. Look for missed customers
 
-Run each search below. A missed customer has the same painful job but isn't named on the site.
+Start from the gap report when one exists (`.getfound/reports/gaps-<host>-<date>.md`, or `gtm_gaps_read`; `getfound gaps <url>` makes one, see `gtm-gap-finder`): each ranked gap already names who has the problem, the rivals they blame and the linked quotes, and the "not found" line says which customer the evidence did not show. Use the searches below to fill what the report did not cover. Run each search below. A missed customer has the same painful job but isn't named on the site.
 
 1. **Same job, other industry.** Who else does this exact task every week?
 2. **Outliers in reviews.** Which happy reviewers don't match the target?

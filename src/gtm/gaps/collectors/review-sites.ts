@@ -92,7 +92,7 @@ export interface RawReview {
   link?: string;
 }
 
-const COMPLAINT = /\b(dislike|hate|frustrat|annoy|bug|broken|can'?t|cannot|couldn'?t|doesn'?t|don'?t|didn'?t|won'?t|not work|stopped|expensive|overpriced|pricey|support|cancel|refund|missing|lack|wish|unfortunately|worst|terrible|awful|poor|slow|crash|fail|issue|problem|disappoint|confusing|difficult|hard to|impossible|glitch|downgrade|limited|limitation|no way to|never)\b/i;
+const COMPLAINT = /\b(dislike|hate|frustrat|annoy|bug|broken|can'?t|cannot|couldn'?t|doesn'?t|don'?t|didn'?t|won'?t|not work|stopped|expensive|overpriced|pricey|support|cancel|refund|missing|lack|wish|unfortunately|worst|terrible|awful|poor|slow|crash|fail|issue|problem|disappoint|confusing|difficult|hard to|impossible|glitch|downgrade|limited|limitation|no way to|never|pain|painful|tedious|manual|waste|wasting|hours|clunky|outdated|buggy|unreliable|unresponsive)\b/i;
 /** Does a review text complain? Used when the star rating cannot be read, so praise never counts as pain. */
 export const hasComplaint = (text: string) => COMPLAINT.test(text);
 

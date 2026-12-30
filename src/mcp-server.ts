@@ -31,7 +31,7 @@ import { readLastGaps, renderGaps, writeGaps } from "./gtm/gaps/report.js";
 
 process.removeAllListeners("warning");
 
-const server = new McpServer({ name: "getfound", version: "0.3.0" });
+const server = new McpServer({ name: "getfound", version: "0.4.0" });
 const text = (s: string) => ({ content: [{ type: "text" as const, text: s }] });
 const json = (o: unknown) => text(JSON.stringify(o, null, 2));
 const ctx = () => {

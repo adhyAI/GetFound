@@ -16,9 +16,12 @@ import { trackedLink } from "./links.js";
 import { ensureLessonsInclude, exportLessons } from "../report/weekly.js";
 import { findGaps, gapsBudget } from "./gaps/index.js";
 import { pickSources } from "./gaps/collectors/index.js";
-import { writeGaps } from "./gaps/report.js";
+import { readLastGaps, writeGaps, type GapsResult } from "./gaps/report.js";
 import { CHROME_SOURCES, FAILED_STATUSES, type Seeds } from "./gaps/types.js";
 import { collectReviews, type ReviewSite } from "./gaps/collectors/review-sites.js";
+import { applyGap, proposeApply, renderProposal } from "./gaps/apply.js";
+import { saveConfig } from "../config/load.js";
+import { createInterface } from "node:readline/promises";
 
 const kv = (pairs: string[] | undefined): Record<string, unknown> => Object.fromEntries((pairs ?? []).map((p) => { const i = p.indexOf("="); if (i < 1) throw new Error(`--set expects key=value, got "${p}"`); const v = p.slice(i + 1); return [p.slice(0, i), /^-?\d+(\.\d+)?$/.test(v) ? Number(v) : v]; }));
 const parseData = (o: { json?: string; set?: string[] }) => ({ ...(o.json ? JSON.parse(o.json) : {}), ...kv(o.set) });
@@ -26,6 +29,18 @@ const db = () => {
   if (!configExists()) throw new Error("No getfound.config.yaml here. Run `getfound init` first (the log and desk live in .getfound/getfound.db).");
   return openDb();
 };
+
+/** Collect, cluster and score for one site; shared by `gaps` and `gaps --apply` when no report exists yet. */
+async function runGaps(u: string, cfg: ReturnType<typeof loadConfig> | undefined, o: { sources?: string; chrome?: boolean; max?: string }): Promise<GapsResult> {
+  const sources = pickSources(o.sources ? String(o.sources).split(",").map((s: string) => s.trim()).filter(Boolean) : undefined, cfg, { chrome: o.chrome !== false });
+  const chromeSites = sources.filter((x) => (CHROME_SOURCES as readonly string[]).includes(x)) as ReviewSite[];
+  if (chromeSites.length && !cfg) throw new Error(`Review sites (${chromeSites.join(", ")}) are read through the GetFound Chrome profile, which needs a getfound.config.yaml. Run \`getfound init\` first or pass --no-chrome.`);
+  const b = gapsBudget(sources, cfg?.competitors.length || 3);
+  process.stderr.write(pc.dim(`  about ${b.requests} requests to public APIs${b.chromePages ? ` and ${b.chromePages} review pages through Chrome` : ""}, roughly ${Math.max(1, Math.round(b.seconds / 60))} min including Claude${cfg ? "" : "; no getfound.config.yaml here, so evidence is not stored and no competitors are known"}\n`));
+  const say = (m: string) => process.stderr.write(pc.dim(`  ${m}\n`));
+  const chrome = chromeSites.length && cfg ? async (seeds: Seeds, redditBlocked: boolean) => collectReviews(seeds, cfg, { sites: redditBlocked ? [...chromeSites, "reddit"] : chromeSites, onProgress: say }) : undefined;
+  return findGaps(u, { cfg, db: cfg ? openDb() : undefined, sources, maxPerSource: Number(o.max ?? 150), chrome, onProgress: say });
+}
 
 export function registerGtmCommands(program: Command): void {
   program
@@ -35,17 +50,60 @@ export function registerGtmCommands(program: Command): void {
     .option("--max <n>", "most items per source", "150")
     .option("--no-chrome", "skip the review sites read through Chrome (g2, capterra, trustpilot, producthunt)")
     .option("--json", "print the JSON result instead of Markdown")
+    .option("--apply", "after reading the report: write personas, topics and prompts from one gap (asks per item; uses today's saved report when there is one)")
+    .option("--gap <n>", "which gap to apply (rank in the report)", "1")
+    .option("--yes", "with --apply: skip the per-item questions (for scripts; otherwise a terminal is needed)")
     .action(async (url: string, o) => {
       const u = /^https?:\/\//i.test(url) ? url : `https://${url}`;
       const cfg = configExists() ? loadConfig() : undefined;
-      const sources = pickSources(o.sources ? String(o.sources).split(",").map((s: string) => s.trim()).filter(Boolean) : undefined, cfg, { chrome: o.chrome !== false });
-      const chromeSites = sources.filter((x) => (CHROME_SOURCES as readonly string[]).includes(x)) as ReviewSite[];
-      if (chromeSites.length && !cfg) throw new Error(`Review sites (${chromeSites.join(", ")}) are read through the GetFound Chrome profile, which needs a getfound.config.yaml. Run \`getfound init\` first or pass --no-chrome.`);
-      const b = gapsBudget(sources, cfg?.competitors.length || 3);
-      process.stderr.write(pc.dim(`  about ${b.requests} requests to public APIs${b.chromePages ? ` and ${b.chromePages} review pages through Chrome` : ""}, roughly ${Math.max(1, Math.round(b.seconds / 60))} min including Claude${cfg ? "" : "; no getfound.config.yaml here, so evidence is not stored and no competitors are known"}\n`));
-      const say = (m: string) => process.stderr.write(pc.dim(`  ${m}\n`));
-      const chrome = chromeSites.length && cfg ? async (seeds: Seeds, redditBlocked: boolean) => collectReviews(seeds, cfg, { sites: redditBlocked ? [...chromeSites, "reddit"] : chromeSites, onProgress: say }) : undefined;
-      const r = await findGaps(u, { cfg, db: cfg ? openDb() : undefined, sources, maxPerSource: Number(o.max), chrome, onProgress: say });
+      if (o.apply) {
+        if (!cfg) throw new Error("--apply writes getfound.config.yaml and prompts, so it needs a config. Run `getfound init` first.");
+        if (!o.yes && !process.stdin.isTTY) throw new Error("--apply asks for a yes per item, which needs a terminal; pass --yes to apply every item without asking.");
+        const host = new URL(u).host.replace(/^www\./, "");
+        const last = readLastGaps(undefined, host);
+        let r: GapsResult;
+        if (last) {
+          r = last.result;
+          console.error(pc.dim(`using ${last.path} (run without --apply to collect again)`));
+        } else {
+          console.error(pc.dim("no saved gap report for this site yet; collecting first"));
+          r = await runGaps(u, cfg, o);
+          const w = writeGaps(r);
+          console.log(w.markdown);
+          console.error(pc.dim(`saved ${w.md}`));
+        }
+        const ranked = r.gaps.filter((g) => !g.thin);
+        const pool = ranked.length ? ranked : r.gaps;
+        const n = Math.max(1, Number(o.gap) || 1);
+        const gap = pool[n - 1];
+        if (!gap) throw new Error(pool.length ? `the report has ${pool.length} gap${pool.length === 1 ? "" : "s"}; --gap ${n} does not exist` : "the report has no gaps to apply (no clusters, or clustering did not run)");
+        if (!ranked.length) console.error(pc.yellow("  every gap is thin (fewer than 5 items); applying one is a guess, not a finding"));
+        const proposal = proposeApply(cfg, gap, { date: r.date, card: r.card, evidence: r.evidence });
+        console.log(renderProposal(proposal));
+        console.log("");
+        const ask = async (q: string, enabled: boolean) => {
+          if (!enabled) return false;
+          if (o.yes) return true;
+          const rl = createInterface({ input: process.stdin, output: process.stdout });
+          const a = (await rl.question(`${q} [y/N] `)).trim().toLowerCase();
+          rl.close();
+          return a === "y" || a === "yes";
+        };
+        const choices = {
+          personas: await ask(`Add ${proposal.personas.length} persona${proposal.personas.length === 1 ? "" : "s"} to getfound.config.yaml?`, proposal.personas.length > 0),
+          topics: await ask(`Add ${proposal.topics.length} topic${proposal.topics.length === 1 ? "" : "s"}?`, proposal.topics.length > 0),
+          prompts: await ask(`Add ${proposal.prompts.length} prompts to the library (their topics are added too)?`, proposal.prompts.length > 0),
+        };
+        const out = applyGap(cfg, openDb(), proposal, choices, { saveConfig: (c) => saveConfig(c) });
+        if (!choices.personas && !choices.topics && !choices.prompts) {
+          console.log(pc.dim("Nothing applied."));
+          return;
+        }
+        console.log(`${out.personasAdded} persona(s), ${out.topicsAdded} topic(s) ${out.configChanged ? "written to getfound.config.yaml (snapshot saved)" : "(config unchanged)"}; prompts: ${out.prompts.added} added, ${out.prompts.existing} already there; products log row #${out.logId}.`);
+        console.log(pc.dim("Next: `getfound prompts validate`, then `getfound reanalyze` if topics changed, then `getfound run`. The gap stays a hypothesis until five conversations or one post confirm it."));
+        return;
+      }
+      const r = await runGaps(u, cfg, o);
       if (o.json) console.log(JSON.stringify(r, null, 2));
       if (cfg) {
         const w = writeGaps(r);

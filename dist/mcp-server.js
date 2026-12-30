@@ -4021,7 +4021,7 @@ function readLastGaps(root, host) {
 
 // src/mcp-server.ts
 process.removeAllListeners("warning");
-var server = new McpServer({ name: "getfound", version: "0.3.0" });
+var server = new McpServer({ name: "getfound", version: "0.4.0" });
 var text = (s) => ({ content: [{ type: "text", text: s }] });
 var json = (o) => text(JSON.stringify(o, null, 2));
 var ctx = () => {

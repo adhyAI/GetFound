@@ -21,7 +21,7 @@ Try the product when a trial exists and the user agrees. First-hand detail beats
 
 ## 2. Voice of the customer
 
-Read reviews on G2, Capterra, app stores and Trustpilot, plus forum threads and support questions, for this product and two rivals. Collect:
+If a gap report exists (`.getfound/reports/gaps-<host>-<date>.md`, or `gtm_gaps_read`), start there: the `gtm_evidence` table holds every complaint collected so far with its source, date, rival and link (`sqlite3 .getfound/getfound.db "select source, posted_at, rival, substr(text,1,120), url from gtm_evidence order by posted_at desc"`), and the report's clusters are already grouped by theme with counts. Otherwise run `getfound gaps <url>` first (`gtm-gap-finder`); reading by hand is the fallback. Then read reviews on G2, Capterra, app stores and Trustpilot, plus forum threads and support questions, for this product and two rivals, for what the collectors could not reach. Collect:
 
 - The exact words people use for the problem
 - What finally made them switch

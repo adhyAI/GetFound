@@ -94,6 +94,44 @@ Deferred work with enough context to pick up later. Added by the v0.3 plan revie
 **Priority:** P2
 **Depends on:** v0.3 PR 2, PR 3
 
+## Gap finder
+
+### Google Play reviews
+
+**What:** A `googleplay` source for `getfound gaps`: 1–3 star reviews of rivals' Android apps.
+
+**Why:** For consumer and prosumer products half the complaints live there, and the App Store feed only covers iOS.
+
+**Context:** Google Play has no keyless feed. Options: read the store page through the GetFound Chrome profile (add a `googleplay` entry to `review-selectors.json`, same `readSite` loop) or the Play Developer API (needs the developer's own app, so it does not cover rivals). The Chrome route is the one that fits; rival package names would go next to `appStoreId` in `gtm.gaps.rivalApps`.
+
+**Effort:** S
+**Priority:** P2
+**Depends on:** v0.4 PR 3 (review reader)
+
+### Product Hunt API
+
+**What:** Read Product Hunt comments and reviews through its GraphQL API with a developer token instead of the page selectors.
+
+**Why:** The page markup changes often; the API is stable and returns dates and votes.
+
+**Context:** `producthunt` is in `review-selectors.json` today. The API needs a token (`PRODUCTHUNT_TOKEN`), so keep the page route as the keyless fallback, the way `github` works with and without `GITHUB_TOKEN`.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** v0.4 PR 1
+
+### Weekly "new complaints" section
+
+**What:** `getfound weekly` gets a section listing evidence added to `gtm_evidence` since the last page, grouped by the gap it belongs to, with the new quotes linked.
+
+**Why:** The store already accumulates across runs; the person should see what changed without re-running the whole gap finder.
+
+**Context:** `gtm_evidence.run_date` and `gaps-<host>-<date>.json` (cluster quote ids) are enough to attribute new items to known clusters by rival and seed; items that match no cluster go under "unclustered". Keep it to one screen.
+
+**Effort:** M
+**Priority:** P2
+**Depends on:** v0.4 PR 2
+
 ## Search
 
 ### Search Console API connector

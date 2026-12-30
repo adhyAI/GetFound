@@ -1426,6 +1426,157 @@ interface Dup {
 declare function siteAudit(siteUrl: string, opts?: AuditOptions): Promise<AuditReport>;
 declare function renderAudit(r: AuditReport): string;
 
+declare const HTTP_SOURCES: readonly ["hn", "stackexchange", "github", "reddit", "appstore", "suggest"];
+declare const CHROME_SOURCES: readonly ["g2", "capterra", "trustpilot", "producthunt"];
+declare const SOURCES: readonly ["hn", "stackexchange", "github", "reddit", "appstore", "suggest", "g2", "capterra", "trustpilot", "producthunt"];
+type SourceId = (typeof SOURCES)[number];
+declare const isSource: (s: string) => s is SourceId;
+/** Same vocabulary as engine executions: `empty` is a real answer with nothing in it, not a failure. */
+type CollectorStatus = "ok" | "empty" | "blocked" | "selector_miss" | "error";
+declare const FAILED_STATUSES: CollectorStatus[];
+interface Evidence {
+    /** sha1(source|url|text) prefix: stable across runs, so re-runs never duplicate. */
+    id: string;
+    source: SourceId;
+    url: string;
+    author?: string;
+    /** YYYY-MM-DD when the source gives one. Suggestions and some review pages have none. */
+    date?: string;
+    text: string;
+    title?: string;
+    /** Source-native weight: HN points, SE score, GitHub reactions, Reddit score, 1–5 stars. */
+    weight?: number;
+    /** Rival named in the item (configured competitor or one the product card names). */
+    rival?: string;
+    /** The seed phrase that found it. */
+    seed: string;
+}
+interface CollectorResult {
+    source: SourceId;
+    status: CollectorStatus;
+    items: Evidence[];
+    /** Why it is empty/blocked/errored, in one line, for the Sources table. */
+    note?: string;
+    /** Requests made. */
+    queries: number;
+}
+/** What the product is, from its own site. Fit is judged only against this. */
+interface ProductCard {
+    name: string;
+    oneLiner: string;
+    /** Market category in a few words ("scheduling software"); the config's category wins when one exists. */
+    category: string;
+    /** Jobs the buyer hires it for, as verbs ("send proposals that get signed"). */
+    jobs: string[];
+    features: string[];
+    /** Things it does not do, including "coming soon". */
+    limits: string[];
+    pricing: string;
+    /** Who pays: businesses, consumers, both, unknown. */
+    payer: string;
+    /** Rivals the site itself names (compare pages, "alternative to"). */
+    rivalsNamed: string[];
+    /** Pages the card was read from. */
+    sources: string[];
+}
+interface Seeds {
+    category: string;
+    /** Category without "software/tool/platform": what people type. */
+    core: string;
+    jobs: string[];
+    rivals: string[];
+    /** Short search phrases (2–5 words) for keyword APIs, in priority order. */
+    phrases: string[];
+    /** Natural-language questions for forums that handle them (Reddit). */
+    questions: string[];
+}
+interface ProblemCluster {
+    id: string;
+    /** The problem in buyers' words, one line. */
+    label: string;
+    /** Evidence ids supporting it. Every id must exist in the evidence set. */
+    quoteIds: string[];
+    /** Who has it, concretely ("freelance designers", "ops leads at 20–200 person SaaS"). */
+    who: string;
+    rivalsBlamed: Record<string, number>;
+    fit: {
+        score: number;
+        why: string;
+        cardLine: string;
+    };
+    /** The evidence that would have changed the picture and was not found. */
+    notFound: string;
+    cheapestTest: string;
+}
+interface GapScore {
+    evidence: number;
+    spread: number;
+    recency: number;
+    rivalBlame: number;
+    fit: number;
+    total: number;
+    /** Counts behind the parts. */
+    n: number;
+    sources: number;
+    dated: number;
+    recent: number;
+    undated: number;
+}
+interface Gap {
+    cluster: ProblemCluster;
+    score: GapScore | null;
+    /** Fewer than MIN_EVIDENCE items: shown, never ranked. */
+    thin: boolean;
+}
+declare const MIN_EVIDENCE = 5;
+declare function evidenceId(source: string, url: string, text: string): string;
+/** Keep quotes short enough to read and long enough to mean something. */
+declare function clip(s: string, n?: number): string;
+declare function stripHtml(s: string): string;
+/** Content words of a phrase (what a keyword search actually matches). */
+declare function contentWords(s: string): string[];
+/**
+ * Does the item speak to its seed? Keyword APIs return loose matches for long phrases; keep an
+ * item when it names a rival or carries at least two content words of the seed (one when the seed
+ * has only one). Suggestions are derived from the query itself and always pass.
+ */
+declare function relevant(e: Evidence, rivals: string[]): boolean;
+declare function isoDate(v: string | number | undefined | null): string | undefined;
+/** First rival whose name appears as a word in the text. */
+declare function rivalIn(text: string, rivals: string[]): string | undefined;
+
+interface GapsResult {
+    url: string;
+    date: string;
+    card: ProductCard;
+    seeds: Seeds;
+    sources: CollectorResult[];
+    /** Evidence used for clustering (this run), by id. */
+    evidence: Record<string, Evidence>;
+    gaps: Gap[];
+    fabricatedQuotes: number;
+    rejectedClusters: number;
+    offTopicClusters: number;
+    /** Items stored in the database this run (0 when no config/db). */
+    stored: {
+        added: number;
+        existing: number;
+    } | null;
+    /** Set when clustering could not run (no Claude, no evidence). */
+    note?: string;
+}
+declare function renderGaps(r: GapsResult): string;
+declare function writeGaps(r: GapsResult, root?: string): {
+    md: string;
+    json: string;
+    markdown: string;
+};
+/** The most recent saved report, if any (for `gtm_gaps_read` and `--apply`). */
+declare function readLastGaps(root?: string, host?: string): {
+    result: GapsResult;
+    path: string;
+} | null;
+
 interface StartDeps {
     root: string;
     today: () => string;
@@ -1463,14 +1614,21 @@ interface StartDeps {
     run: (db: DB, cfg: Config, onLine: (s: string) => void) => Promise<RunOutcome>;
     /** schedule hint for the closing block */
     scheduleHint: string;
+    /** --gaps: the gap finder on the keyless HTTP sources only (no Chrome), small budget; optional until the live check passes */
+    findGaps?: (url: string, cfg: Config, db: DB, onProgress: (m: string) => void) => Promise<GapsResult>;
+    writeGaps?: (r: GapsResult) => {
+        md: string;
+    };
 }
 interface StartOptions {
     url: string;
     force?: boolean;
     login?: boolean;
+    /** run the gap finder after the audit (off by default: it adds minutes and needs Claude) */
+    gaps?: boolean;
     log?: (line: string) => void;
 }
-type StepName = "config" | "audit" | "prompts" | "run";
+type StepName = "config" | "audit" | "gaps" | "prompts" | "run";
 interface StepResult {
     step: StepName;
     status: "done" | "skipped" | "failed" | "stopped";
@@ -1486,6 +1644,15 @@ interface StartResult {
         fix: string;
         example: string;
     }[];
+    /** --gaps: the top ranked gap, a hypothesis, with the report path */
+    gap: {
+        label: string;
+        who: string;
+        score: number | null;
+        evidence: number;
+        path: string;
+        thin: boolean;
+    } | null;
     prompts: number;
     run: RunOutcome | null;
     enginesAnswered: string[];
@@ -1873,125 +2040,6 @@ declare function exportLessons(db: DB, cfg: Config, root?: string): string;
  */
 declare function ensureLessonsInclude(root: string): "created" | "appended" | "present";
 
-declare const HTTP_SOURCES: readonly ["hn", "stackexchange", "github", "reddit", "appstore", "suggest"];
-declare const CHROME_SOURCES: readonly ["g2", "capterra", "trustpilot", "producthunt"];
-declare const SOURCES: readonly ["hn", "stackexchange", "github", "reddit", "appstore", "suggest", "g2", "capterra", "trustpilot", "producthunt"];
-type SourceId = (typeof SOURCES)[number];
-declare const isSource: (s: string) => s is SourceId;
-/** Same vocabulary as engine executions: `empty` is a real answer with nothing in it, not a failure. */
-type CollectorStatus = "ok" | "empty" | "blocked" | "selector_miss" | "error";
-declare const FAILED_STATUSES: CollectorStatus[];
-interface Evidence {
-    /** sha1(source|url|text) prefix: stable across runs, so re-runs never duplicate. */
-    id: string;
-    source: SourceId;
-    url: string;
-    author?: string;
-    /** YYYY-MM-DD when the source gives one. Suggestions and some review pages have none. */
-    date?: string;
-    text: string;
-    title?: string;
-    /** Source-native weight: HN points, SE score, GitHub reactions, Reddit score, 1–5 stars. */
-    weight?: number;
-    /** Rival named in the item (configured competitor or one the product card names). */
-    rival?: string;
-    /** The seed phrase that found it. */
-    seed: string;
-}
-interface CollectorResult {
-    source: SourceId;
-    status: CollectorStatus;
-    items: Evidence[];
-    /** Why it is empty/blocked/errored, in one line, for the Sources table. */
-    note?: string;
-    /** Requests made. */
-    queries: number;
-}
-/** What the product is, from its own site. Fit is judged only against this. */
-interface ProductCard {
-    name: string;
-    oneLiner: string;
-    /** Market category in a few words ("scheduling software"); the config's category wins when one exists. */
-    category: string;
-    /** Jobs the buyer hires it for, as verbs ("send proposals that get signed"). */
-    jobs: string[];
-    features: string[];
-    /** Things it does not do, including "coming soon". */
-    limits: string[];
-    pricing: string;
-    /** Who pays: businesses, consumers, both, unknown. */
-    payer: string;
-    /** Rivals the site itself names (compare pages, "alternative to"). */
-    rivalsNamed: string[];
-    /** Pages the card was read from. */
-    sources: string[];
-}
-interface Seeds {
-    category: string;
-    /** Category without "software/tool/platform": what people type. */
-    core: string;
-    jobs: string[];
-    rivals: string[];
-    /** Short search phrases (2–5 words) for keyword APIs, in priority order. */
-    phrases: string[];
-    /** Natural-language questions for forums that handle them (Reddit). */
-    questions: string[];
-}
-interface ProblemCluster {
-    id: string;
-    /** The problem in buyers' words, one line. */
-    label: string;
-    /** Evidence ids supporting it. Every id must exist in the evidence set. */
-    quoteIds: string[];
-    /** Who has it, concretely ("freelance designers", "ops leads at 20–200 person SaaS"). */
-    who: string;
-    rivalsBlamed: Record<string, number>;
-    fit: {
-        score: number;
-        why: string;
-        cardLine: string;
-    };
-    /** The evidence that would have changed the picture and was not found. */
-    notFound: string;
-    cheapestTest: string;
-}
-interface GapScore {
-    evidence: number;
-    spread: number;
-    recency: number;
-    rivalBlame: number;
-    fit: number;
-    total: number;
-    /** Counts behind the parts. */
-    n: number;
-    sources: number;
-    dated: number;
-    recent: number;
-    undated: number;
-}
-interface Gap {
-    cluster: ProblemCluster;
-    score: GapScore | null;
-    /** Fewer than MIN_EVIDENCE items: shown, never ranked. */
-    thin: boolean;
-}
-declare const MIN_EVIDENCE = 5;
-declare function evidenceId(source: string, url: string, text: string): string;
-/** Keep quotes short enough to read and long enough to mean something. */
-declare function clip(s: string, n?: number): string;
-declare function stripHtml(s: string): string;
-/** Content words of a phrase (what a keyword search actually matches). */
-declare function contentWords(s: string): string[];
-/**
- * Does the item speak to its seed? Keyword APIs return loose matches for long phrases; keep an
- * item when it names a rival or carries at least two content words of the seed (one when the seed
- * has only one). Suggestions are derived from the query itself and always pass.
- */
-declare function relevant(e: Evidence, rivals: string[]): boolean;
-declare function isoDate(v: string | number | undefined | null): string | undefined;
-/** First rival whose name appears as a word in the text. */
-declare function rivalIn(text: string, rivals: string[]): string | undefined;
-
 /** Shared HTTP plumbing for the keyless collectors. Everything is injectable so tests use fixtures. */
 
 interface HttpResponse {
@@ -2074,38 +2122,6 @@ interface ProductCardOptions {
     brandName?: string;
 }
 declare function productCard(url: string, o: ProductCardOptions): Promise<ProductCard>;
-
-interface GapsResult {
-    url: string;
-    date: string;
-    card: ProductCard;
-    seeds: Seeds;
-    sources: CollectorResult[];
-    /** Evidence used for clustering (this run), by id. */
-    evidence: Record<string, Evidence>;
-    gaps: Gap[];
-    fabricatedQuotes: number;
-    rejectedClusters: number;
-    offTopicClusters: number;
-    /** Items stored in the database this run (0 when no config/db). */
-    stored: {
-        added: number;
-        existing: number;
-    } | null;
-    /** Set when clustering could not run (no Claude, no evidence). */
-    note?: string;
-}
-declare function renderGaps(r: GapsResult): string;
-declare function writeGaps(r: GapsResult, root?: string): {
-    md: string;
-    json: string;
-    markdown: string;
-};
-/** The most recent saved report, if any (for `gtm_gaps_read` and `--apply`). */
-declare function readLastGaps(root?: string, host?: string): {
-    result: GapsResult;
-    path: string;
-} | null;
 
 /** Search phrases from the product card and the config. Pure. */
 
@@ -2250,54 +2266,54 @@ declare const ClusterSchema: z.ZodObject<{
         /** The problem is real but has nothing to do with the product's category (a keyword collision). Dropped and counted. */
         offTopic: z.ZodDefault<z.ZodBoolean>;
     }, "strip", z.ZodTypeAny, {
+        label: string;
+        who: string;
         fit: {
             score: number;
             why: string;
             cardLine: string;
         };
-        label: string;
         quoteIds: string[];
-        who: string;
         notFound: string;
         cheapestTest: string;
         offTopic: boolean;
     }, {
+        label: string;
+        who: string;
         fit: {
             score: number;
             why?: string | undefined;
             cardLine?: string | undefined;
         };
-        label: string;
         quoteIds: string[];
-        who: string;
         notFound?: string | undefined;
         cheapestTest?: string | undefined;
         offTopic?: boolean | undefined;
     }>, "many">;
 }, "strip", z.ZodTypeAny, {
     clusters: {
+        label: string;
+        who: string;
         fit: {
             score: number;
             why: string;
             cardLine: string;
         };
-        label: string;
         quoteIds: string[];
-        who: string;
         notFound: string;
         cheapestTest: string;
         offTopic: boolean;
     }[];
 }, {
     clusters: {
+        label: string;
+        who: string;
         fit: {
             score: number;
             why?: string | undefined;
             cardLine?: string | undefined;
         };
-        label: string;
         quoteIds: string[];
-        who: string;
         notFound?: string | undefined;
         cheapestTest?: string | undefined;
         offTopic?: boolean | undefined;
@@ -2349,6 +2365,64 @@ declare const WEIGHTS: {
 };
 declare function scoreCluster(c: ProblemCluster, byId: Map<string, Evidence>, okSources: number, today: string): GapScore;
 declare function rankGaps(clusters: ProblemCluster[], byId: Map<string, Evidence>, okSources: number, today: string): Gap[];
+
+interface ApplyProposal {
+    gap: Gap;
+    date: string;
+    /** New personas (≤2 from one gap; the config holds ≤3 in total). */
+    personas: Persona[];
+    /** Personas that could not be added because the config already holds three. */
+    personasSkipped: number;
+    /** New topics (1–2). */
+    topics: Topic[];
+    /** Prompts that pass validation (5–10 when possible). */
+    prompts: PromptDraft[];
+    /** Prompts dropped by validation, with the reason, so the person sees what was not added. */
+    rejected: {
+        text: string;
+        why: string;
+    }[];
+    note: string;
+}
+interface ApplyChoices {
+    personas: boolean;
+    topics: boolean;
+    prompts: boolean;
+}
+interface ApplyOutcome {
+    cfg: Config;
+    configChanged: boolean;
+    personasAdded: number;
+    topicsAdded: number;
+    prompts: {
+        added: number;
+        existing: number;
+    };
+    logId: number | null;
+}
+/**
+ * Build the proposal. Pure: same inputs, same output.
+ * `card.category` and `cfg.brand.name` shape the prompts; `cfg.competitors` decides which rivals
+ * competitor prompts may name (validation requires a configured competitor).
+ */
+declare function proposeApply(cfg: Config, gap: Gap, ctx: {
+    date: string;
+    card: ProductCard;
+    evidence: Record<string, Evidence>;
+}): ApplyProposal;
+/** Insert a `config_versions` snapshot (same shape `getfound init` and `getfound snapshot` write). */
+declare function snapshotConfig(db: DB, cfg: Config, note: string): void;
+/**
+ * Apply the chosen parts of a proposal. Returns the new config (the caller saves it) and writes
+ * prompts, the snapshot and the `products` log row through `db`. Nothing is written when every
+ * choice is false. Prompts need their topics: choosing prompts without topics adds the topics
+ * the prompts point at anyway, and says so in the outcome.
+ */
+declare function applyGap(cfg: Config, db: DB, p: ApplyProposal, choices: ApplyChoices, opts: {
+    saveConfig: (cfg: Config) => string;
+}): ApplyOutcome;
+/** The proposal as the person sees it before saying yes to each part. */
+declare function renderProposal(p: ApplyProposal): string;
 
 /** Evidence store: insert-or-ignore by id, so re-runs grow the corpus and nothing is counted twice. */
 
@@ -2625,4 +2699,4 @@ declare function parseCsv(text: string): string[][];
 declare function csvObjects(text: string): Record<string, string>[];
 declare function toCsv(rows: Record<string, unknown>[], columns?: string[]): string;
 
-export { type AbReadResult, type ArticleCheck, type AuditIssue, type AuditReport, type BaselineInfo, type Brand, type BrandMetrics, BrandSchema, CHROME_SOURCES, CITATION_CATEGORIES, type CitationCategory, CitationRuleSchema, ClusterSchema, type CollectorResult, type CollectorStatus, type Config, ConfigSchema, type DB, type DeskArticle, type DeskStatus, type Diagnosis, type Driver, ENGINES, ENGINE_IDS, ENGINE_STATUSES, EXTRACT_SYSTEM, type EngineId, type EngineMeta, type EngineResult, type EngineStatus, type Estimate, type Evidence, ExtractionSchema, FAILED_STATUSES, FAILURE_STATUSES, type Fetcher, type FindGapsOptions, type Gap, type GapScore, type GapsResult, type Gtm, GtmSchema, HTTP_SOURCES, INTENTS, type Intent, LOG_TABS, type Lens, LensSchema, type LinkSpec, type LogRow, type LogTab, MIGRATIONS, MIN_EVIDENCE, type MatrixRow, type Obs, PROMPT_TYPES, type PageCheckResult, type PageInfo, type PairedResult, type PerfReport, type Persona, PersonaSchema, type ProblemCluster, type ProductCard, ProductCardSchema, type PromptDraft, type PromptRow, type PromptTrend, type PromptType, type QuestionInput, type RankedQuestion, type ReviewSite, Robots, type RunEvent, type RunFacts, type RunFilter, type RunJob, type RunOptions, type RunOutcome, type RunRecord, type RunRow, SOURCES, STOP_AFTER, type ScheduleSpec, type Seeds, type SelectorMap, type SelectorSet, type SourceId, type StartDeps, type StartOptions, type StartResult, type StatusCounts, type Summary, TRIGGER_WORDS, type Topic, TopicSchema, type TrackedLink, type ValidationIssue, WEIGHTS, type WeeklyInput, abRead, abSize, addLog, analysisNote, analyzeExecution, appendRunRecord, askClaude, askClaudeJson, averagePosition, baselineInfo, baselineNote, brandTable, buildSummary, changedThisWeek, checkArticle, checkHtml, citationCoverage, citationShare, classifyAll, classifyCapture, classifyCitation, clip, clusterEvidence, collectAll, collectReviews, collectWeekly, configExists, configPath, contentWords, csvObjects, currentPlatform, dataDir, dayToDaySd, daysAgoET, debug, debugEnabled, deskApprove, deskGet, deskList, deskQueue, deskSetStatus, deskUpdate, diagnose, domainFor, domainOf, engineMatrix, ensureLessonsInclude, estimate, evidenceCounts, evidenceId, exportLessons, fenceAnswer, fetchSiteText, findGaps, findMentions, gapsBudget, generatePrompts, hasColumn, httpFetcher, ingestAnswer, installSchedule, interval, isSource, isoDate, jobBudget, judgeRow, lensesOf, lessons, listEvidence, listLog, listPrompts, llmAvailable, loadClaims, loadConfig, loadReviewSelectors, loadRuns, loadSelectors, looksBlocked, mde, mean, mergeClusters, mergeSelectors, migrate, minimalConfig, nextAction, num, openDb, openMemoryDb, overallVerdict, pageCheck, pairedTest, parseCsv, parsePage, parsePromptsCsv, parseQuestionsCsv, parseRating, parseSearchConsoleCsv, pct, pickSources, planJobs, productCard, projectRoot, promptBreakdown, promptId, promptTrends, proposeConfig, pts, rankGaps, rankQuestions, readLastGaps, readRunRecords, readSite, reanalyzeAll, recommend, relevant, renderArticleCheck, renderAudit, renderChanged, renderClosing, renderDashboard, renderDesk, renderDiagnosis, renderGaps, renderLessons, renderLogRows, renderMarkdown, renderMatrix, renderPageCheck, renderPerformance, renderRanking, renderSchedule, renderSources, renderWeekly, rivalIn, rng, runAll, runHealth, saveConfig, schemaVersion, scoreCluster, searchPerformance, seedsFrom, sentimentPositive, setPromptActive, shareOfVoice, sinceToDate, siteAudit, slugFor, sovObs, sparkline, start, storeEvidence, storeExecution, stripHtml, toCsv, toEvidence, todayET, topFixes, trackedBrands, trackedLink, upsertPrompts, validatePrompt, visibility, visibilityObs, visibilityRank, writeGaps, writeWeekly };
+export { type AbReadResult, type ApplyChoices, type ApplyOutcome, type ApplyProposal, type ArticleCheck, type AuditIssue, type AuditReport, type BaselineInfo, type Brand, type BrandMetrics, BrandSchema, CHROME_SOURCES, CITATION_CATEGORIES, type CitationCategory, CitationRuleSchema, ClusterSchema, type CollectorResult, type CollectorStatus, type Config, ConfigSchema, type DB, type DeskArticle, type DeskStatus, type Diagnosis, type Driver, ENGINES, ENGINE_IDS, ENGINE_STATUSES, EXTRACT_SYSTEM, type EngineId, type EngineMeta, type EngineResult, type EngineStatus, type Estimate, type Evidence, ExtractionSchema, FAILED_STATUSES, FAILURE_STATUSES, type Fetcher, type FindGapsOptions, type Gap, type GapScore, type GapsResult, type Gtm, GtmSchema, HTTP_SOURCES, INTENTS, type Intent, LOG_TABS, type Lens, LensSchema, type LinkSpec, type LogRow, type LogTab, MIGRATIONS, MIN_EVIDENCE, type MatrixRow, type Obs, PROMPT_TYPES, type PageCheckResult, type PageInfo, type PairedResult, type PerfReport, type Persona, PersonaSchema, type ProblemCluster, type ProductCard, ProductCardSchema, type PromptDraft, type PromptRow, type PromptTrend, type PromptType, type QuestionInput, type RankedQuestion, type ReviewSite, Robots, type RunEvent, type RunFacts, type RunFilter, type RunJob, type RunOptions, type RunOutcome, type RunRecord, type RunRow, SOURCES, STOP_AFTER, type ScheduleSpec, type Seeds, type SelectorMap, type SelectorSet, type SourceId, type StartDeps, type StartOptions, type StartResult, type StatusCounts, type Summary, TRIGGER_WORDS, type Topic, TopicSchema, type TrackedLink, type ValidationIssue, WEIGHTS, type WeeklyInput, abRead, abSize, addLog, analysisNote, analyzeExecution, appendRunRecord, applyGap, askClaude, askClaudeJson, averagePosition, baselineInfo, baselineNote, brandTable, buildSummary, changedThisWeek, checkArticle, checkHtml, citationCoverage, citationShare, classifyAll, classifyCapture, classifyCitation, clip, clusterEvidence, collectAll, collectReviews, collectWeekly, configExists, configPath, contentWords, csvObjects, currentPlatform, dataDir, dayToDaySd, daysAgoET, debug, debugEnabled, deskApprove, deskGet, deskList, deskQueue, deskSetStatus, deskUpdate, diagnose, domainFor, domainOf, engineMatrix, ensureLessonsInclude, estimate, evidenceCounts, evidenceId, exportLessons, fenceAnswer, fetchSiteText, findGaps, findMentions, gapsBudget, generatePrompts, hasColumn, httpFetcher, ingestAnswer, installSchedule, interval, isSource, isoDate, jobBudget, judgeRow, lensesOf, lessons, listEvidence, listLog, listPrompts, llmAvailable, loadClaims, loadConfig, loadReviewSelectors, loadRuns, loadSelectors, looksBlocked, mde, mean, mergeClusters, mergeSelectors, migrate, minimalConfig, nextAction, num, openDb, openMemoryDb, overallVerdict, pageCheck, pairedTest, parseCsv, parsePage, parsePromptsCsv, parseQuestionsCsv, parseRating, parseSearchConsoleCsv, pct, pickSources, planJobs, productCard, projectRoot, promptBreakdown, promptId, promptTrends, proposeApply, proposeConfig, pts, rankGaps, rankQuestions, readLastGaps, readRunRecords, readSite, reanalyzeAll, recommend, relevant, renderArticleCheck, renderAudit, renderChanged, renderClosing, renderDashboard, renderDesk, renderDiagnosis, renderGaps, renderLessons, renderLogRows, renderMarkdown, renderMatrix, renderPageCheck, renderPerformance, renderProposal, renderRanking, renderSchedule, renderSources, renderWeekly, rivalIn, rng, runAll, runHealth, saveConfig, schemaVersion, scoreCluster, searchPerformance, seedsFrom, sentimentPositive, setPromptActive, shareOfVoice, sinceToDate, siteAudit, slugFor, snapshotConfig, sovObs, sparkline, start, storeEvidence, storeExecution, stripHtml, toCsv, toEvidence, todayET, topFixes, trackedBrands, trackedLink, upsertPrompts, validatePrompt, visibility, visibilityObs, visibilityRank, writeGaps, writeWeekly };

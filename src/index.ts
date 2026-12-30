@@ -27,6 +27,7 @@ export { clusterEvidence, ClusterSchema, mergeClusters } from "./gtm/gaps/cluste
 export { scoreCluster, rankGaps, WEIGHTS } from "./gtm/gaps/score.js";
 export { renderGaps, writeGaps, readLastGaps, type GapsResult } from "./gtm/gaps/report.js";
 export { seedsFrom } from "./gtm/gaps/seeds.js";
+export { proposeApply, applyGap, renderProposal, snapshotConfig, type ApplyProposal, type ApplyChoices, type ApplyOutcome } from "./gtm/gaps/apply.js";
 export { storeEvidence, listEvidence, evidenceCounts } from "./gtm/gaps/store.js";
 export * from "./gtm/gaps/types.js";
 export { buildSummary, promptBreakdown, baselineInfo, visibilityObs, sovObs, type Summary } from "./report/summary.js";

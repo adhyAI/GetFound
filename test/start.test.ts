@@ -185,3 +185,53 @@ describe("schedule entries", () => {
     }
   });
 });
+
+describe("getfound start --gaps", () => {
+  const gapsResult = (gaps: unknown[], evidenceN = 6) =>
+    ({ url: "https://acme.com", date: "2026-12-29", card: {}, seeds: {}, sources: [], evidence: Object.fromEntries(Array.from({ length: evidenceN }, (_, i) => [`e${i}`, {}])), gaps, fabricatedQuotes: 0, rejectedClusters: 0, offTopicClusters: 0, stored: null }) as never;
+  const gap = (label: string, thin = false, total: number | null = 0.7) => ({ cluster: { label, who: "freelance designers", quoteIds: ["e0", "e1", "e2", "e3", "e4"] }, score: total === null ? null : { total }, thin });
+
+  it("is off by default: no gaps step without --gaps", async () => {
+    const d = fakeDeps({ findGaps: async () => gapsResult([gap("x")]) , writeGaps: () => ({ md: "gaps.md" }) });
+    const r = await start({ url: "acme.com" }, d);
+    expect(r.steps.map((s) => s.step)).toEqual(["config", "audit", "prompts", "run"]);
+    expect(r.gap).toBeNull();
+    expect(r.closing).not.toContain("Gap to start with");
+  });
+
+  it("--gaps: runs after the audit, picks the top ranked gap, labels it a hypothesis, points to --apply", async () => {
+    const calls: string[] = [];
+    const d = fakeDeps({ findGaps: async (u) => (calls.push(u), gapsResult([gap("thin one", true, null), gap("we spend hours re-writing proposals")])), writeGaps: () => ({ md: "gaps.md" }) });
+    const r = await start({ url: "acme.com", gaps: true }, d);
+    expect(calls).toEqual(["https://acme.com"]);
+    expect(r.steps.map((s) => s.step)).toEqual(["config", "audit", "gaps", "prompts", "run"]);
+    expect(statusOf(r, "gaps").status).toBe("done");
+    expect(statusOf(r, "gaps").message).toContain("1 ranked gap (1 thin)");
+    expect(r.gap?.label).toBe("we spend hours re-writing proposals");
+    expect(r.gap?.thin).toBe(false);
+    expect(r.closing).toContain("Gap to start with (a hypothesis until five conversations or one post confirm it)");
+    expect(r.closing).toContain("getfound gaps <url> --apply");
+  });
+
+  it("--gaps: failure and a missing Claude never stop the chain", async () => {
+    const d1 = fakeDeps({ findGaps: async () => { throw new Error("HN down\nstack"); }, writeGaps: () => ({ md: "gaps.md" }) });
+    const r1 = await start({ url: "acme.com", gaps: true }, d1);
+    expect(statusOf(r1, "gaps").status).toBe("failed");
+    expect(statusOf(r1, "gaps").message).toContain("HN down. Run `getfound gaps https://acme.com` later.");
+    expect(statusOf(r1, "prompts").status).toBe("done");
+    expect(r1.gap).toBeNull();
+
+    const d2 = fakeDeps({ llmAvailable: () => ({ ok: false, via: "" }), findGaps: async () => gapsResult([gap("x")]), writeGaps: () => ({ md: "gaps.md" }) });
+    d2.saveConfig(cfg);
+    const r2 = await start({ url: "acme.com", gaps: true }, d2);
+    expect(statusOf(r2, "gaps").status).toBe("failed");
+    expect(statusOf(r2, "gaps").message).toContain("Claude not available");
+    expect(r2.stopped).toBe(false);
+  });
+
+  it("--gaps: a build without the gap finder skips the step honestly", async () => {
+    const d = fakeDeps();
+    const r = await start({ url: "acme.com", gaps: true }, d);
+    expect(statusOf(r, "gaps")).toEqual({ step: "gaps", status: "skipped", message: "gap finder not available in this build" });
+  });
+});

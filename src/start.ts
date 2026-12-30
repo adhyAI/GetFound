@@ -2,13 +2,14 @@
  * `getfound start <url>`: the first hour as one command. A thin chain over the existing command
  * functions, injected through `deps` so every failure row in the table below has a test.
  *
- *   config check ─▶ init --from-url ─▶ audit ─▶ prompts generate ─▶ run --limit 3 --no-personas ─▶ closing block
+ *   config check ─▶ init --from-url ─▶ audit ─▶ [--gaps: gap finder] ─▶ prompts generate ─▶ run --limit 3 --no-personas ─▶ closing block
  *
  *   step             failure                       prints                                              continues?
  *   config check     config exists, no --force     "Config exists; keeping it."                         yes
  *   init             site unreachable              config proposed from the domain name only            yes
  *   init             Claude unavailable            write the config by hand or run init later           STOPS
  *   audit            fetch errors                  report saved with notChecked; fixes from what read    yes
+ *   gaps (--gaps)    Claude unavailable / error    "run getfound gaps <url> later"; step is opt-in        yes
  *   prompts          Claude unavailable            "Skipped prompt generation"; smoke run skipped        yes
  *   run              Chrome not found              "Chrome not found"; measurement not started           yes
  *   run              no engine signed in           "run getfound login, then getfound run"               yes
@@ -24,6 +25,7 @@ import type { DB } from "./db/db.js";
 import type { PromptDraft } from "./prompts/validate.js";
 import type { AuditReport } from "./gtm/site-audit.js";
 import type { RunOutcome } from "./engines/run.js";
+import type { GapsResult } from "./gtm/gaps/report.js";
 
 export interface StartDeps {
   root: string;
@@ -50,16 +52,21 @@ export interface StartDeps {
   run: (db: DB, cfg: Config, onLine: (s: string) => void) => Promise<RunOutcome>;
   /** schedule hint for the closing block */
   scheduleHint: string;
+  /** --gaps: the gap finder on the keyless HTTP sources only (no Chrome), small budget; optional until the live check passes */
+  findGaps?: (url: string, cfg: Config, db: DB, onProgress: (m: string) => void) => Promise<GapsResult>;
+  writeGaps?: (r: GapsResult) => { md: string };
 }
 
 export interface StartOptions {
   url: string;
   force?: boolean;
   login?: boolean;
+  /** run the gap finder after the audit (off by default: it adds minutes and needs Claude) */
+  gaps?: boolean;
   log?: (line: string) => void;
 }
 
-export type StepName = "config" | "audit" | "prompts" | "run";
+export type StepName = "config" | "audit" | "gaps" | "prompts" | "run";
 export interface StepResult {
   step: StepName;
   status: "done" | "skipped" | "failed" | "stopped";
@@ -72,6 +79,8 @@ export interface StartResult {
   config: Config | null;
   auditPath: string | null;
   topFixes: { problem: string; fix: string; example: string }[];
+  /** --gaps: the top ranked gap, a hypothesis, with the report path */
+  gap: { label: string; who: string; score: number | null; evidence: number; path: string; thin: boolean } | null;
   prompts: number;
   run: RunOutcome | null;
   enginesAnswered: string[];
@@ -98,7 +107,7 @@ export async function start(opts: StartOptions, deps: StartDeps): Promise<StartR
   const url = normalizeUrl(opts.url);
   const today = deps.today();
   const steps: StepResult[] = [];
-  const res: StartResult = { steps, stopped: false, config: null, auditPath: null, topFixes: [], prompts: 0, run: null, enginesAnswered: [], enginesFailed: [], baselineDate: addDays(today, 7), nextCommand: "getfound run", closing: "" };
+  const res: StartResult = { steps, stopped: false, config: null, auditPath: null, topFixes: [], gap: null, prompts: 0, run: null, enginesAnswered: [], enginesFailed: [], baselineDate: addDays(today, 7), nextCommand: "getfound run", closing: "" };
   const step = (s: StepResult) => {
     steps.push(s);
     say(`${s.status === "done" ? "✔" : s.status === "skipped" ? "·" : "✖"} ${s.step}: ${s.message}`);
@@ -156,6 +165,29 @@ export async function start(opts: StartOptions, deps: StartDeps): Promise<StartR
       step({ step: "audit", status: "done", message: `${r.issues.length} problems found${r.notChecked.length ? ` (${r.notChecked.length} checks could not run)` : ""}; report saved to ${auditPath}` });
     } catch (err) {
       step({ step: "audit", status: "failed", message: `audit failed: ${(err as Error).message.split("\n")[0]}. Run \`getfound audit ${url}\` later.` });
+    }
+  }
+
+  // 2b. gaps (opt-in)
+  if (opts.gaps) {
+    const gapsPath = path.join(reportsDir, `gaps-${host.replace(/^www\./, "")}-${today}.md`);
+    if (!deps.findGaps || !deps.writeGaps) step({ step: "gaps", status: "skipped", message: "gap finder not available in this build" });
+    else if (fs.existsSync(gapsPath) && !opts.force) step({ step: "gaps", status: "skipped", message: `today's gap report already saved: ${gapsPath}` });
+    else if (!deps.llmAvailable().ok) step({ step: "gaps", status: "failed", message: "Skipped the gap finder (Claude not available); run `getfound gaps <url>` when it is." });
+    else {
+      say("Gap finder: public evidence from Hacker News, Stack Exchange, GitHub, Reddit, the App Store and search suggestions (a few minutes; review sites through Chrome are left for `getfound gaps`).");
+      try {
+        const r = await deps.findGaps(url, cfg, db, (m) => say(`  ${m}`));
+        const w = deps.writeGaps(r);
+        const ranked = r.gaps.filter((g) => !g.thin);
+        const top = ranked[0] ?? r.gaps[0];
+        if (top) {
+          res.gap = { label: top.cluster.label, who: top.cluster.who, score: top.score?.total ?? null, evidence: top.cluster.quoteIds.length, path: w.md, thin: top.thin };
+          step({ step: "gaps", status: "done", message: `${ranked.length} ranked gap${ranked.length === 1 ? "" : "s"}${r.gaps.length > ranked.length ? ` (${r.gaps.length - ranked.length} thin)` : ""} from ${Object.keys(r.evidence).length} items; report saved to ${w.md}` });
+        } else step({ step: "gaps", status: "done", message: `no gaps: ${r.note ?? "no evidence clustered"}; report saved to ${w.md}` });
+      } catch (err) {
+        step({ step: "gaps", status: "failed", message: `gap finder failed: ${(err as Error).message.split("\n")[0]}. Run \`getfound gaps ${url}\` later.` });
+      }
     }
   }
 
@@ -241,6 +273,10 @@ export function renderClosing(r: StartResult, today: string): string {
     L.push("Top site fixes (from the audit):");
     r.topFixes.forEach((f, i) => L.push(`  ${i + 1}. ${f.problem}${f.example ? ` — e.g. ${f.example}` : ""}\n     fix: ${f.fix}`));
   } else if (r.auditPath) L.push(`Site audit: no problems found (${r.auditPath})`);
+  if (r.gap) {
+    L.push(`Gap to start with (a hypothesis until five conversations or one post confirm it): "${r.gap.label}" — ${r.gap.who}${r.gap.thin ? " (thin evidence)" : ""}; ${r.gap.evidence} quotes, every one linked in ${r.gap.path}`);
+    L.push(`  apply it as personas, topics and prompts: getfound gaps <url> --apply`);
+  }
   L.push(`Prompts in the library: ${r.prompts}`);
   L.push(`Baseline date: ${r.baselineDate} (7 days of daily runs from ${today}; every number before then is provisional)`);
   L.push(`Next: ${r.nextCommand}`);
