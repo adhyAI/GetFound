@@ -103,6 +103,22 @@ CREATE TABLE IF NOT EXISTS gtm_log (
 );
 CREATE INDEX IF NOT EXISTS ix_log_tab ON gtm_log(tab);
 
+-- Gap finder: public evidence of pain (forum posts, issues, reviews, suggestions). Immutable; id = sha1(source|url|text).
+CREATE TABLE IF NOT EXISTS gtm_evidence (
+  id TEXT PRIMARY KEY,
+  run_date TEXT NOT NULL,               -- ET day it was first collected
+  source TEXT NOT NULL,                 -- hn|stackexchange|github|reddit|appstore|suggest|g2|capterra|trustpilot|producthunt
+  url TEXT NOT NULL,
+  author TEXT,
+  posted_at TEXT,                       -- YYYY-MM-DD when the source gives one
+  text TEXT NOT NULL,
+  title TEXT,
+  weight REAL,                          -- source-native: points, score, reactions, stars
+  rival TEXT,                           -- competitor named in the item, if any
+  seed TEXT NOT NULL                    -- search phrase that found it
+);
+CREATE INDEX IF NOT EXISTS ix_evidence_source ON gtm_evidence(source, run_date);
+
 -- Editorial desk: articles waiting for the owner. Only the owner sets 'approved'.
 CREATE TABLE IF NOT EXISTS desk_articles (
   id TEXT PRIMARY KEY,

@@ -79,6 +79,17 @@ export const GtmSchema = z.object({
   publishing: z.object({ repo: z.string().default(""), cms: z.string().default(""), branchPrefix: z.string().default("content/") }).default({}),
   /** Words the brand never uses, from creative-strategy's brand card. */
   neverSay: z.array(z.string()).default([]),
+  /** Gap finder (`getfound gaps`): where public evidence of pain is collected from. */
+  gaps: z
+    .object({
+      /** Sources to run; empty = every keyless HTTP source (hn, stackexchange, github, reddit, appstore, suggest). Chrome sources: g2, capterra, trustpilot, producthunt. */
+      sources: z.array(z.string()).default([]),
+      /** Rivals with an iOS app: their App Store reviews (1–3 stars) become evidence. */
+      rivalApps: z.array(z.object({ name: z.string().min(1), appStoreId: z.string().min(1) })).default([]),
+      /** Subreddits to search inside (without r/); empty = all of Reddit. */
+      communities: z.array(z.string()).default([]),
+    })
+    .default({}),
 });
 
 export const ConfigSchema = z.object({

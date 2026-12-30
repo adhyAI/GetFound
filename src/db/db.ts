@@ -13,7 +13,7 @@ const { DatabaseSync } = (process as any).getBuiltinModule("node:sqlite") as typ
  * final shape for new databases; each step here only has to bring an old table up to it and is
  * guarded so it can run on any database (idempotent).
  *
- *   v0.2 db ──▶ 1: executions.truncated ──▶ 2: executions.analysis_status (+ backfill) ──▶ current
+ *   v0.2 db ──▶ 1: executions.truncated ──▶ 2: executions.analysis_status (+ backfill) ──▶ 3: gtm_evidence ──▶ current
  */
 export const MIGRATIONS: { version: number; up: (db: DB) => void }[] = [
   {
@@ -32,7 +32,18 @@ export const MIGRATIONS: { version: number; up: (db: DB) => void }[] = [
       }
     },
   },
+  {
+    version: 3,
+    // v0.4 gap finder. SCHEMA_SQL creates the table with IF NOT EXISTS; this step only records the version.
+    up: (db) => {
+      if (!hasTable(db, "gtm_evidence")) db.exec(`CREATE TABLE gtm_evidence (id TEXT PRIMARY KEY, run_date TEXT NOT NULL, source TEXT NOT NULL, url TEXT NOT NULL, author TEXT, posted_at TEXT, text TEXT NOT NULL, title TEXT, weight REAL, rival TEXT, seed TEXT NOT NULL)`);
+    },
+  },
 ];
+
+export function hasTable(db: DB, table: string): boolean {
+  return !!db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`).get(table);
+}
 
 export function hasColumn(db: DB, table: string, column: string): boolean {
   return (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).some((c) => c.name === column);

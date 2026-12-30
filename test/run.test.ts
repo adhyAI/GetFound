@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { ConfigSchema } from "../src/config/schema.js";
-import { openMemoryDb, migrate, hasColumn, schemaVersion } from "../src/db/db.js";
+import { openMemoryDb, migrate, hasColumn, hasTable, schemaVersion } from "../src/db/db.js";
 import { SCHEMA_SQL } from "../src/db/schema.js";
 import { upsertPrompts } from "../src/prompts/store.js";
 import { runAll, storeExecution, planJobs, jobBudget, STOP_AFTER } from "../src/engines/run.js";
@@ -51,7 +51,7 @@ describe("migrations", () => {
     const { DatabaseSync } = (process as any).getBuiltinModule("node:sqlite");
     const db = new DatabaseSync(":memory:");
     // v0.2 shape: no schema_version table, no truncated / analysis_status columns.
-    const old = SCHEMA_SQL.replace(/\n\s*truncated INTEGER[^\n]*/, "").replace(/\n\s*analysis_status TEXT[^\n]*/, "").replace(/CREATE TABLE IF NOT EXISTS schema_version[\s\S]*?\);\n/, "");
+    const old = SCHEMA_SQL.replace(/\n\s*truncated INTEGER[^\n]*/, "").replace(/\n\s*analysis_status TEXT[^\n]*/, "").replace(/CREATE TABLE IF NOT EXISTS schema_version[\s\S]*?\);\n/, "").replace(/-- Gap finder[\s\S]*?ix_evidence_source[^\n]*\n/, "");
     db.exec(old);
     expect(hasColumn(db, "executions", "truncated")).toBe(false);
     db.prepare(`INSERT INTO prompts (id, topic_id, text, type, intent) VALUES ('p1','t','x','discovery','commercial')`).run();
@@ -61,12 +61,13 @@ describe("migrations", () => {
     migrate(db);
     expect(hasColumn(db, "executions", "truncated")).toBe(true);
     expect(hasColumn(db, "executions", "analysis_status")).toBe(true);
-    expect(schemaVersion(db)).toBe(2);
+    expect(schemaVersion(db)).toBe(3);
+    expect(hasTable(db, "gtm_evidence")).toBe(true);
     const rows = db.prepare(`SELECT id, truncated, analysis_status FROM executions ORDER BY id`).all() as any[];
     expect(rows[0]).toMatchObject({ truncated: 0, analysis_status: "full" });
     expect(rows[1]).toMatchObject({ truncated: 0, analysis_status: "pending" });
     migrate(db); // idempotent
-    expect(schemaVersion(db)).toBe(2);
+    expect(schemaVersion(db)).toBe(3);
   });
 });
 
