@@ -3,28 +3,37 @@ import type { Config } from "../config/schema.js";
 import { daysAgoET, todayET } from "../db/db.js";
 import { loadRuns, type RunRow } from "../metrics/query.js";
 import { visibility, citationShare } from "../metrics/compute.js";
-import { pct } from "./format.js";
+import { estimate, overallVerdict, pairedTest, type Estimate, type PairedResult } from "../metrics/stats.js";
+import { baselineNote, mde, pct, pts } from "./fmt.js";
+import { baselineInfo, visibilityObs } from "./summary.js";
 
 /**
  * Profound University's six-question drop diagnosis:
  * 1 which platforms moved · 2 which topics fell furthest · 3 which prompts inside them changed ·
  * 4 what changed in citations · 5 one platform or all · 6 root cause → one of four actions
  * (create owned content / improve existing / pursue earned media / accept structural limit).
+ *
+ * The "is it real?" test (docs/statistics.md): per engine, a paired t-test on per-prompt means
+ * before vs after; the overall move is real only if at least two engines are significant at
+ * p < 0.05 AND the move exceeds the 3-point minimum effect. Interval overlap is not used.
  */
 export interface Diagnosis {
   window: { from: string; to: string };
   baseline: { from: string; to: string };
-  overall: { now: number | null; before: number | null; delta: number | null; normalDailyMove: number | null; significant: boolean };
-  engines: { engine: string; now: number | null; before: number | null; delta: number | null }[];
+  overall: { now: number | null; before: number | null; delta: number | null; normalDailyMove: number | null; significant: boolean; reason: string; est: Estimate; significantEngines: number };
+  engines: { engine: string; now: number | null; before: number | null; delta: number | null; test: PairedResult }[];
   topics: { topicId: string; name: string; now: number | null; before: number | null; delta: number | null }[];
   prompts: { promptId: string; text: string; topicId: string; now: number | null; before: number | null; delta: number | null; enginesMoved: string[] }[];
   citations: { domain: string; category: string; before: number; now: number; delta: number }[];
   ownedCitationShare: { now: number | null; before: number | null };
   scope: "one-engine" | "several-engines" | "all-engines" | "none";
+  baselineNote: string;
   text: string;
 }
 
 const delta = (a: number | null, b: number | null) => (a === null || b === null ? null : a - b);
+/** Minimum effect size for an engine to count as "moved" (and for the overall verdict). */
+export const MIN_EFFECT = 0.03;
 
 export function diagnose(db: DB, cfg: Config, opts: { since?: string; windowDays?: number } = {}): Diagnosis {
   const to = todayET();
@@ -36,7 +45,7 @@ export function diagnose(db: DB, cfg: Config, opts: { since?: string; windowDays
   const now = loadRuns(db, { from, to });
   const before = loadRuns(db, { from: bFrom, to: bTo });
 
-  // normal daily movement from the full history (std-ish: mean abs day-over-day change)
+  // normal daily movement from the full history (mean abs day-over-day change), kept as context
   const all = loadRuns(db, { from: daysAgoET(60), to });
   const byDay = new Map<string, RunRow[]>();
   for (const r of all) (byDay.get(r.runDate) ?? byDay.set(r.runDate, []).get(r.runDate)!).push(r);
@@ -47,14 +56,20 @@ export function diagnose(db: DB, cfg: Config, opts: { since?: string; windowDays
   const overallNow = visibility(now, brand),
     overallBefore = visibility(before, brand);
   const od = delta(overallNow, overallBefore);
-  const significant = od !== null && normal !== null ? Math.abs(od) > Math.max(normal * 1.5, 0.02) : od !== null && Math.abs(od) > 0.05;
 
   const engines = [...new Set([...now, ...before].map((r) => r.engine))].sort().map((e) => {
-    const n = visibility(now.filter((r) => r.engine === e), brand),
-      b = visibility(before.filter((r) => r.engine === e), brand);
-    return { engine: e, now: n, before: b, delta: delta(n, b) };
+    const nr = now.filter((r) => r.engine === e),
+      br = before.filter((r) => r.engine === e);
+    const n = visibility(nr, brand),
+      b = visibility(br, brand);
+    return { engine: e, now: n, before: b, delta: delta(n, b), test: pairedTest(visibilityObs(br, brand), visibilityObs(nr, brand)) };
   });
-  const moved = engines.filter((e) => e.delta !== null && Math.abs(e.delta) > 0.03);
+  const verdict = overallVerdict(
+    engines.map((e) => e.test),
+    od,
+    MIN_EFFECT,
+  );
+  const moved = engines.filter((e) => e.delta !== null && Math.abs(e.delta) > MIN_EFFECT && e.test.significant);
   const scope: Diagnosis["scope"] = !moved.length ? "none" : moved.length === engines.length ? "all-engines" : moved.length === 1 ? "one-engine" : "several-engines";
 
   const topics = cfg.topics
@@ -105,13 +120,14 @@ export function diagnose(db: DB, cfg: Config, opts: { since?: string; windowDays
   const diag: Diagnosis = {
     window: { from, to },
     baseline: { from: bFrom, to: bTo },
-    overall: { now: overallNow, before: overallBefore, delta: od, normalDailyMove: normal, significant },
+    overall: { now: overallNow, before: overallBefore, delta: od, normalDailyMove: normal, significant: verdict.real, reason: verdict.reason, est: estimate(visibilityObs(now, brand)), significantEngines: verdict.significantEngines },
     engines,
     topics,
     prompts,
     citations,
     ownedCitationShare: { now: citationShare(now, "owned"), before: citationShare(before, "owned") },
     scope,
+    baselineNote: baselineNote(baselineInfo(db, cfg)),
     text: "",
   };
   diag.text = renderDiagnosis(diag, cfg);
@@ -120,12 +136,19 @@ export function diagnose(db: DB, cfg: Config, opts: { since?: string; windowDays
 
 export function renderDiagnosis(d: Diagnosis, cfg: Config): string {
   const L: string[] = [];
-  const sign = (x: number | null) => (x === null ? "—" : `${x > 0 ? "+" : ""}${(x * 100).toFixed(1)} pts`);
+  const sign = (x: number | null) => pts(x);
   L.push(`Diagnosis for ${cfg.brand.name} — ${d.window.from}→${d.window.to} vs ${d.baseline.from}→${d.baseline.to}`);
-  L.push(`Overall visibility ${pct(d.overall.before)} → ${pct(d.overall.now)} (${sign(d.overall.delta)}). Normal daily movement ≈ ${d.overall.normalDailyMove === null ? "unknown" : (d.overall.normalDailyMove * 100).toFixed(1) + " pts"}. ${d.overall.significant ? "This move is larger than normal noise." : "This is within normal noise — do not react yet."}`);
+  if (d.baselineNote) L.push(`! ${d.baselineNote}`);
+  L.push(`Overall visibility ${pct(d.overall.before)} → ${pct(d.overall.now)} (${sign(d.overall.delta)}). ${d.overall.significant ? "This move is real: " : "This is within noise — do not react yet: "}${d.overall.reason}.`);
+  const m = mde(d.overall.est);
+  L.push(`Normal daily movement ≈ ${d.overall.normalDailyMove === null ? "unknown" : (d.overall.normalDailyMove * 100).toFixed(1) + " pts"}${m ? "; " + m : ""}.`);
   L.push("");
-  L.push("1) Which platforms moved?");
-  for (const e of d.engines) L.push(`   ${e.engine.padEnd(11)} ${pct(e.before)} → ${pct(e.now)}  ${sign(e.delta)}`);
+  L.push("1) Which platforms moved?  (paired test on per-prompt means; p < 0.05 and > 3 pts = moved)");
+  for (const e of d.engines) {
+    const t = e.test;
+    const p = t.p === null ? t.note || "no test" : `p=${t.p < 0.001 ? "<0.001" : t.p.toFixed(3)} on ${t.n} prompts${t.note ? ", " + t.note : ""}`;
+    L.push(`   ${e.engine.padEnd(11)} ${pct(e.before)} → ${pct(e.now)}  ${sign(e.delta).padStart(10)}  ${t.significant && Math.abs(e.delta ?? 0) > MIN_EFFECT ? "MOVED" : "noise"} (${p})`);
+  }
   L.push(`   Scope: ${d.scope}${d.scope === "one-engine" ? " — platform-specific (model/retrieval change on that engine is the likely cause)" : d.scope === "all-engines" ? " — cross-platform (your content or the citation supply changed)" : ""}`);
   L.push("");
   L.push("2) Which topics fell furthest?");

@@ -16,8 +16,12 @@ export { mergeSelectors, classifyCapture, loadSelectors, type SelectorSet, type 
 export { engineMatrix, judgeRow, renderMatrix, type MatrixRow } from "./engines/doctor.js";
 export { debug, debugEnabled, appendRunRecord, readRunRecords, runHealth, type RunRecord, type StatusCounts } from "./logs.js";
 export { migrate, hasColumn, schemaVersion, MIGRATIONS } from "./db/db.js";
-export { buildSummary, promptBreakdown, type Summary } from "./report/summary.js";
+export { buildSummary, promptBreakdown, baselineInfo, visibilityObs, sovObs, type Summary } from "./report/summary.js";
 export { renderDashboard, sparkline, pct, num } from "./report/format.js";
+export { interval, mde, baselineNote, analysisNote, pts, type BaselineInfo } from "./report/fmt.js";
+export { estimate, pairedTest, overallVerdict, dayToDaySd, rng, type Estimate, type Obs, type PairedResult } from "./metrics/stats.js";
+export { promptTrends, changedThisWeek, renderChanged, type PromptTrend } from "./report/trends.js";
+export { ExtractionSchema, EXTRACT_SYSTEM, fenceAnswer } from "./analyze/extract.js";
 export { renderMarkdown } from "./report/markdown.js";
 export { diagnose, renderDiagnosis, type Diagnosis } from "./report/diagnose.js";
 export { recommend } from "./report/recommend.js";

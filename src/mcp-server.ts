@@ -9,6 +9,7 @@ import { loadConfig, configExists } from "./config/load.js";
 import { openDb, sinceToDate } from "./db/db.js";
 import { buildSummary, promptBreakdown } from "./report/summary.js";
 import { renderMarkdown } from "./report/markdown.js";
+import { analysisNote, baselineNote, interval, mde } from "./report/fmt.js";
 import { diagnose } from "./report/diagnose.js";
 import { recommend } from "./report/recommend.js";
 import { listPrompts } from "./prompts/store.js";
@@ -37,9 +38,10 @@ const ctx = () => {
 const filterShape = { since: z.string().optional().describe("7d | 4w | YYYY-MM-DD; default 30d"), topicId: z.string().optional(), tag: z.string().optional(), engine: z.string().optional(), personaId: z.string().optional(), promptType: z.string().optional() };
 const toFilter = (a: any) => ({ from: sinceToDate(a.since, 30), topicId: a.topicId, tag: a.tag, engine: a.engine, personaId: a.personaId, promptType: a.promptType });
 
-server.tool("aeo_summary", "Full AEO dashboard data: visibility, rank, share of voice, average position, citation share/coverage, sentiment, topics, engines, competitors, top cited domains, competitor pages, unmapped brands.", filterShape, async (a) => {
+server.tool("aeo_summary", "Full AEO dashboard data: visibility with a 95% bootstrap interval (prompt as unit) and minimum detectable effect, rank, share of voice, average position, citation share/coverage, sentiment, topics, engines, competitors, top cited domains, competitor pages, unmapped brands, baseline status (no baseline yet when any engine has < 7 days), pending-analysis and truncated counts, per-prompt trends (changed this week). Report `baselineNote` verbatim when it is non-empty.", filterShape, async (a) => {
   const { cfg, db } = ctx();
-  return json(buildSummary(db, cfg, toFilter(a)));
+  const s = buildSummary(db, cfg, toFilter(a));
+  return json({ baselineNote: baselineNote(s.baseline), analysisNote: analysisNote(s.pendingAnalysis, s.truncated), visibilityText: interval(s.headline.visibilityEst), mdeText: mde(s.headline.visibilityEst), ...s });
 });
 server.tool("aeo_report_markdown", "The dashboard as a Markdown report.", filterShape, async (a) => {
   const { cfg, db } = ctx();

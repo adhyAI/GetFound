@@ -18,8 +18,9 @@ import { loadSelectors, overriddenEngines, selectorsOverrideFile } from "./engin
 import { engineMatrix, renderMatrix } from "./engines/doctor.js";
 import { enableDebug, readRunRecords, runHealth } from "./logs.js";
 import { apiAvailable } from "./engines/api/index.js";
-import { buildSummary, promptBreakdown } from "./report/summary.js";
+import { baselineInfo, buildSummary, promptBreakdown } from "./report/summary.js";
 import { renderDashboard, pct } from "./report/format.js";
+import { baselineNote } from "./report/fmt.js";
 import { renderMarkdown } from "./report/markdown.js";
 import { diagnose } from "./report/diagnose.js";
 import { recommend } from "./report/recommend.js";
@@ -376,10 +377,11 @@ program
   .command("reanalyze")
   .description("Recompute mentions/citations/claims for stored answers (after changing brands, aliases, competitors or citation rules).")
   .option("--since <d>", "e.g. 30d")
+  .option("--incomplete", "only answers whose Claude pass is pending or partial")
   .option("--no-llm")
   .action(async (o) => {
     const cfg = loadConfig();
-    const n = await reanalyzeAll(openDb(), cfg, { since: o.since ? sinceToDate(o.since) : undefined, llm: o.llm !== false, onProgress: (i, n) => process.stdout.write(`\r${i}/${n}`) });
+    const n = await reanalyzeAll(openDb(), cfg, { since: o.since ? sinceToDate(o.since) : undefined, incomplete: !!o.incomplete, llm: o.llm !== false, onProgress: (i, n) => process.stdout.write(`\r${i}/${n}`) });
     console.log(pc.green(`\n✔ reanalyzed ${n} executions`));
   });
 
@@ -460,7 +462,10 @@ filterOpts(program.command("prompts-report").description("Per-prompt visibility 
     const cfg = loadConfig();
     const rows = promptBreakdown(openDb(), cfg, periodFilter(o));
     if (o.json) return console.log(JSON.stringify(rows, null, 2));
-    for (const r of rows) console.log(`${pct(r.visibility).padStart(5)}  ${pc.dim(r.promptId)} ${pc.cyan(r.type.padEnd(17))} ${r.text.slice(0, 70).padEnd(70)} ${pc.dim(r.brandsSeen.join(", "))}`);
+    const bn = baselineNote(baselineInfo(openDb(), cfg));
+    if (bn) console.log(pc.yellow("! " + bn));
+    console.log(pc.dim(`${"vis".padStart(5)}  ${"first seen".padEnd(10)} ${"last seen".padEnd(10)} prompt`));
+    for (const r of rows) console.log(`${pct(r.visibility).padStart(5)}  ${pc.dim((r.firstSeen ?? "never").padEnd(10))} ${pc.dim((r.lastSeen ?? "—").padEnd(10))} ${pc.dim(r.promptId)} ${pc.cyan(r.type.padEnd(17))} ${r.text.slice(0, 60).padEnd(60)} ${pc.dim(r.brandsSeen.join(", "))}`);
   });
 
 program

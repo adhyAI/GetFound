@@ -1,17 +1,15 @@
 import Table from "cli-table3";
 import pc from "picocolors";
 import type { Summary } from "./summary.js";
+import { analysisNote, baselineNote, delta as deltaText, interval, mde, num, pct } from "./fmt.js";
+import { renderChanged } from "./trends.js";
 
-export const pct = (v: number | null | undefined, digits = 0): string => (v === null || v === undefined || Number.isNaN(v) ? "—" : `${(v * 100).toFixed(digits)}%`);
-export const num = (v: number | null | undefined, digits = 1): string => (v === null || v === undefined || Number.isNaN(v) ? "—" : v.toFixed(digits));
+export { pct, num } from "./fmt.js";
 
 export function delta(cur: number | null, prev: number | null, opts: { pct?: boolean; lowerIsBetter?: boolean } = {}): string {
-  if (cur === null || prev === null) return pc.dim("(no prior)");
-  const d = cur - prev;
-  if (Math.abs(d) < 1e-9) return pc.dim("±0");
-  const s = opts.pct ? `${(d * 100).toFixed(1)} pts` : d.toFixed(2);
-  const good = opts.lowerIsBetter ? d < 0 : d > 0;
-  return (good ? pc.green : pc.red)(`${d > 0 ? "+" : ""}${s}`);
+  const d = deltaText(cur, prev, opts);
+  if (d.good === null) return pc.dim(d.text);
+  return (d.good ? pc.green : pc.red)(d.text);
 }
 
 export function sparkline(values: (number | null)[]): string {
@@ -29,6 +27,8 @@ export function renderDashboard(s: Summary): string {
   const out: string[] = [];
   out.push(pc.bold(`GetFound · AEO dashboard for ${pc.cyan(s.brand)}`));
   out.push(pc.dim(`${s.period.from} → ${s.period.to}  (vs ${s.previous.from} → ${s.previous.to})  ·  ${h.runs} executions · ${s.promptCount} prompts · engines: ${s.engines.map((e) => e.engine).join(", ") || "—"}`));
+  const bn = baselineNote(s.baseline);
+  if (bn) out.push(pc.yellow("! " + bn));
   if (!h.runs) {
     out.push("");
     out.push(pc.yellow("No executions in this period. Run `getfound run` first."));
@@ -37,9 +37,9 @@ export function renderDashboard(s: Summary): string {
   out.push("");
   const kpi = new Table({ head: ["Visibility", "Rank", "Share of voice", "Avg position", "Citation share", "Cited in", "Sentiment +"], style: { head: ["cyan"] } });
   kpi.push([
-    `${pc.bold(pct(h.visibility))}  ${delta(h.visibility, p.visibility, { pct: true })}`,
+    `${pc.bold(interval(h.visibilityEst))}\n${delta(h.visibility, p.visibility, { pct: true })}${h.visibilityEst.mde !== null ? pc.dim("\n" + mde(h.visibilityEst)) : ""}`,
     h.rank ? `#${h.rank} of ${s.competitors.length}` : "—",
-    `${pct(h.shareOfVoice)}  ${delta(h.shareOfVoice, p.shareOfVoice, { pct: true })}`,
+    `${pct(h.shareOfVoice)}  ${delta(h.shareOfVoice, p.shareOfVoice, { pct: true })}\n${pc.dim(h.shareOfVoiceEst.lo !== null ? `indicative ${(h.shareOfVoiceEst.lo * 100).toFixed(0)}–${(h.shareOfVoiceEst.hi! * 100).toFixed(0)}%` : "")}`,
     `${num(h.avgPosition)}  ${delta(h.avgPosition, p.avgPosition, { lowerIsBetter: true })}`,
     `${pct(h.citationShare)}  ${delta(h.citationShare, p.citationShare, { pct: true })}`,
     `${pct(h.citationCoverage)} of answers`,
@@ -47,6 +47,8 @@ export function renderDashboard(s: Summary): string {
   ]);
   out.push(kpi.toString());
   if (s.dailyVisibility.length > 1) out.push(`  daily visibility  ${sparkline(s.dailyVisibility.map((d) => d.value))}  ${pc.dim(`${s.dailyVisibility[0].date} … ${s.dailyVisibility.at(-1)!.date}`)}`);
+  const an = analysisNote(s.pendingAnalysis, s.truncated);
+  if (an) out.push(pc.dim("  " + an));
 
   out.push("");
   out.push(pc.bold("Topics") + pc.dim("  (rank is the primary signal at topic level)"));
@@ -55,9 +57,9 @@ export function renderDashboard(s: Summary): string {
   out.push(tt.toString());
 
   out.push("");
-  out.push(pc.bold("Engines"));
+  out.push(pc.bold("Engines") + pc.dim("  (interval = 95% bootstrap over days, prompt as the unit)"));
   const et = new Table({ head: ["Engine", "Visibility", "Share of voice", "Avg position", "Owned citation share", "Runs"], style: { head: ["cyan"] } });
-  for (const e of s.engines) et.push([e.engine, pct(e.visibility), pct(e.shareOfVoice), num(e.avgPosition), pct(e.citationShare), e.runs]);
+  for (const e of s.engines) et.push([e.engine, interval(e.visibilityEst), pct(e.shareOfVoice), num(e.avgPosition), pct(e.citationShare), e.runs]);
   out.push(et.toString());
 
   out.push("");
@@ -66,6 +68,12 @@ export function renderDashboard(s: Summary): string {
   s.competitors.forEach((c, i) => ct.push([i + 1, c.brand === s.brand ? pc.cyan(pc.bold(c.brand)) : c.brand, pct(c.visibility), pct(c.shareOfVoice), num(c.avgPosition), c.runs]));
   out.push(ct.toString());
   if (s.unmapped.length) out.push(pc.dim(`  Unmapped brands seen in answers (add to competitors or excludeBrands): ${s.unmapped.map((u) => `${u.name} (${u.seen})`).join(", ")}`));
+
+  const changed = renderChanged(s.trends, s.brand);
+  out.push("");
+  out.push(pc.bold("Changed this week") + pc.dim("  (last 7 days vs the 7 before; the list that tells you what to do)"));
+  if (changed.length) for (const l of changed) out.push("  " + (l.startsWith("▼") ? pc.red(l) : l.startsWith("▲") ? pc.green(l) : pc.yellow(l)));
+  else out.push(pc.dim("  no prompt changed state on any engine"));
 
   out.push("");
   out.push(pc.bold("Citations"));
@@ -103,6 +111,8 @@ export function readingGuide(s: Summary): string {
     if (h.visibility < 0.2 && h.citationShare >= 0.2) lines.push("Low visibility, high citation share → your pages are read but your name is not in the answer. Fix on-page: name the brand near the liftable answer.");
     if (h.visibility < 0.2 && h.citationShare < 0.1) lines.push("Low visibility and low citation share → AI does not see you yet. Start with discovery prompts you lose and the pages competitors are cited from.");
   }
-  if (s.dailyVisibility.length < 7) lines.push(`Only ${s.dailyVisibility.length} day(s) of data — wait ~7 days before treating numbers as a baseline.`);
+  const bn = baselineNote(s.baseline);
+  if (bn) lines.push(bn);
+  else if (h.visibilityEst.mde !== null) lines.push(`A visibility move is real only if it exceeds ${(h.visibilityEst.mde * 100).toFixed(0)} pts, holds on the next reading and shows on more than one engine (\`getfound diagnose\` runs the test).`);
   return lines.length ? pc.dim(lines.map((l) => "ℹ " + l).join("\n")) : "";
 }
