@@ -10,8 +10,12 @@ export { classifyCitation, classifyAll, domainOf } from "./analyze/citations.js"
 export { analyzeExecution, reanalyzeAll } from "./analyze/pipeline.js";
 export * from "./metrics/compute.js";
 export { loadRuns, loadClaims, type RunFilter, type RunRow } from "./metrics/query.js";
-export { runAll, planJobs, ingestAnswer, storeExecution, type RunOptions, type RunEvent, type Driver } from "./engines/run.js";
-export { ENGINES, type EngineResult, type RunJob, type EngineMeta } from "./engines/types.js";
+export { runAll, planJobs, ingestAnswer, storeExecution, jobBudget, STOP_AFTER, type RunOptions, type RunEvent, type RunOutcome, type Driver } from "./engines/run.js";
+export { ENGINES, ENGINE_STATUSES, FAILURE_STATUSES, type EngineResult, type EngineStatus, type RunJob, type EngineMeta } from "./engines/types.js";
+export { mergeSelectors, classifyCapture, loadSelectors, type SelectorSet, type SelectorMap } from "./engines/browser/driver.js";
+export { engineMatrix, judgeRow, renderMatrix, type MatrixRow } from "./engines/doctor.js";
+export { debug, debugEnabled, appendRunRecord, readRunRecords, runHealth, type RunRecord, type StatusCounts } from "./logs.js";
+export { migrate, hasColumn, schemaVersion, MIGRATIONS } from "./db/db.js";
 export { buildSummary, promptBreakdown, type Summary } from "./report/summary.js";
 export { renderDashboard, sparkline, pct, num } from "./report/format.js";
 export { renderMarkdown } from "./report/markdown.js";

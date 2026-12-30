@@ -12,6 +12,8 @@ export interface RunFilter {
   promptType?: string;
   intent?: string;
   promptId?: string;
+  /** Include answers that were still growing at the timeout (stored truncated = 1). Default false. */
+  includeTruncated?: boolean;
 }
 
 export interface RunRow extends RunFacts {
@@ -30,6 +32,7 @@ export interface RunRow extends RunFacts {
 function where(f: RunFilter): { sql: string; args: any[] } {
   const w: string[] = ["e.status = 'ok'"];
   const a: any[] = [];
+  if (!f.includeTruncated) w.push("e.truncated = 0");
   if (f.from) (w.push("e.run_date >= ?"), a.push(f.from));
   if (f.to) (w.push("e.run_date <= ?"), a.push(f.to));
   if (f.topicId) (w.push("p.topic_id = ?"), a.push(f.topicId));

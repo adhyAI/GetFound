@@ -110,6 +110,10 @@ export const ConfigSchema = z.object({
       headless: z.boolean().default(false),
       /** Seconds to wait for an answer to finish streaming. */
       answerTimeoutSec: z.number().default(90),
+      /** Query engines at the same time (one tab each). Default false: one engine at a time looks more like a person. */
+      parallelEngines: z.boolean().default(false),
+      /** `run --plan`, `prompts generate` and `init` warn when the daily matrix would take longer than this. */
+      maxDailyMinutes: z.number().default(180),
     })
     .default({}),
   gtm: GtmSchema.default({}),

@@ -6,6 +6,12 @@ CREATE TABLE IF NOT EXISTS meta (
   value TEXT NOT NULL
 );
 
+-- One row per applied migration (see db/db.ts MIGRATIONS). Migrations only add; downgrading code keeps data.
+CREATE TABLE IF NOT EXISTS schema_version (
+  version INTEGER PRIMARY KEY,
+  applied_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE TABLE IF NOT EXISTS config_versions (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
@@ -35,7 +41,7 @@ CREATE TABLE IF NOT EXISTS executions (
   run_date TEXT NOT NULL,               -- YYYY-MM-DD in America/New_York (Profound counts days in ET)
   driver TEXT NOT NULL,                 -- cdp|claude-in-chrome|api|manual
   model TEXT,                           -- model label if known
-  status TEXT NOT NULL DEFAULT 'ok',    -- ok|error|blocked|empty
+  status TEXT NOT NULL DEFAULT 'ok',    -- ok|empty|blocked|selector_miss|error (see engines/types.ts)
   answer_text TEXT NOT NULL DEFAULT '',
   answer_html TEXT,
   screenshot_path TEXT,
@@ -43,6 +49,8 @@ CREATE TABLE IF NOT EXISTS executions (
   error TEXT,
   duration_ms INTEGER,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  truncated INTEGER NOT NULL DEFAULT 0,          -- 1 = answer still growing at timeout (excluded from visibility by default)
+  analysis_status TEXT NOT NULL DEFAULT 'pending', -- pending|partial|full (Claude pass not run | failed | done)
   UNIQUE (prompt_id, engine, region, persona_id, run_date)
 );
 CREATE INDEX IF NOT EXISTS ix_exec_date ON executions(run_date);

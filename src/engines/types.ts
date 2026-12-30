@@ -8,9 +8,25 @@ export interface EngineResult {
   fanouts: string[];
   model?: string;
   screenshotPath?: string;
-  status: "ok" | "blocked" | "empty" | "error";
+  /**
+   * ok            answer captured
+   * empty         engine answered nothing (not a failure: AI Overviews often do not show)
+   * blocked       login / captcha / challenge wall
+   * selector_miss page loaded without a wall but our selectors matched nothing (engine redesign)
+   * error         exception in the driver or the run loop
+   */
+  status: EngineStatus;
   error?: string;
+  /** Answer was still growing when the timeout hit; stored as ok with truncated = 1 and excluded from visibility by default. */
+  truncated?: boolean;
+  /** How far the driver got (doctor --engines reads this). */
+  stage?: "nav" | "input" | "answer" | "done";
 }
+
+export const ENGINE_STATUSES = ["ok", "empty", "blocked", "selector_miss", "error"] as const;
+export type EngineStatus = (typeof ENGINE_STATUSES)[number];
+/** Statuses that make `getfound run` exit 2. `empty` is an answer, not a failure. */
+export const FAILURE_STATUSES: readonly EngineStatus[] = ["blocked", "selector_miss", "error"];
 
 export interface EngineMeta {
   id: EngineId;

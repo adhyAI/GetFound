@@ -26,7 +26,7 @@ import { trackedLink } from "./gtm/links.js";
 
 process.removeAllListeners("warning");
 
-const server = new McpServer({ name: "getfound", version: "0.2.0" });
+const server = new McpServer({ name: "getfound", version: "0.3.0" });
 const text = (s: string) => ({ content: [{ type: "text" as const, text: s }] });
 const json = (o: unknown) => text(JSON.stringify(o, null, 2));
 const ctx = () => {
@@ -67,8 +67,8 @@ server.tool("aeo_plan_run", "Show how many executions today's run would perform 
 server.tool("aeo_run", "Execute today's cycle through the user's Chrome (driver cdp) or APIs (driver api). Long-running: prefer small limits from MCP.", { engines: z.array(z.enum(ENGINE_IDS)).optional(), driver: z.enum(["cdp", "api"]).default("cdp"), limit: z.number().int().optional(), tag: z.string().optional() }, async (a) => {
   const { cfg, db } = ctx();
   const log: string[] = [];
-  const r = await runAll(db, cfg, { engines: a.engines, driver: a.driver, limit: a.limit, tag: a.tag, onEvent: (e) => e.type === "done" && log.push(`${e.result.status} ${e.job.engine} ${e.job.promptId}${e.result.error ? " " + e.result.error : ""}`) });
-  return text(`ok=${r.ok} failed=${r.failed}\n${log.join("\n")}`);
+  const r = await runAll(db, cfg, { engines: a.engines, driver: a.driver, limit: a.limit, tag: a.tag, onEvent: (e) => e.type === "done" && log.push(`${e.result.status}${e.result.truncated ? " (truncated)" : ""} ${e.job.engine} ${e.job.promptId}${e.result.error && e.result.status !== "ok" ? " " + e.result.error : ""}`) });
+  return text(`ok=${r.counts.ok} empty=${r.counts.empty} blocked=${r.counts.blocked} selector_miss=${r.counts.selector_miss} error=${r.counts.error}${r.exitCode ? " — the run had failures; report them, do not treat missing answers as low visibility" : ""}\n${log.join("\n")}`);
 });
 server.tool(
   "aeo_ingest_answer",

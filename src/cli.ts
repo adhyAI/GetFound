@@ -11,10 +11,12 @@ import { generatePrompts } from "./prompts/generate.js";
 import { validatePrompt, defaultIntent } from "./prompts/validate.js";
 import { listPrompts, parsePromptsCsv, setPromptActive, upsertPrompts } from "./prompts/store.js";
 import { reanalyzeAll } from "./analyze/pipeline.js";
-import { ingestAnswer, planJobs, runAll } from "./engines/run.js";
+import { ingestAnswer, jobBudget, planJobs, runAll } from "./engines/run.js";
 import { ENGINES } from "./engines/types.js";
 import { findChrome, openChrome } from "./engines/browser/cdp.js";
-import { loadSelectors } from "./engines/browser/driver.js";
+import { loadSelectors, overriddenEngines, selectorsOverrideFile } from "./engines/browser/driver.js";
+import { engineMatrix, renderMatrix } from "./engines/doctor.js";
+import { enableDebug, readRunRecords, runHealth } from "./logs.js";
 import { apiAvailable } from "./engines/api/index.js";
 import { buildSummary, promptBreakdown } from "./report/summary.js";
 import { renderDashboard, pct } from "./report/format.js";
@@ -33,15 +35,22 @@ process.on("warning", (w) => {
 });
 
 const program = new Command();
-program.name("getfound").description("Open-source GTM engine for AI startups: measure how AI answer engines mention, rank and cite your brand (AEO), audit the site, rank buyer questions, check articles, track links and tests, run the editorial desk — and keep the growth log.").version("0.2.0");
+program
+  .name("getfound")
+  .description("Open-source GTM engine for AI startups: measure how AI answer engines mention, rank and cite your brand (AEO), audit the site, rank buyer questions, check articles, track links and tests, run the editorial desk — and keep the growth log.")
+  .version("0.3.0")
+  .option("--debug", "write swallowed errors to .getfound/logs/debug-<date>.log (same as GETFOUND_DEBUG=1)")
+  .hook("preAction", (cmd) => {
+    if (cmd.opts().debug) enableDebug();
+  });
 
 const fail = (msg: string): never => {
   console.error(pc.red("✖ ") + msg);
   process.exit(1);
 };
 
-function periodFilter(o: { since?: string; to?: string; topic?: string; tag?: string; engine?: string; persona?: string; region?: string; type?: string; intent?: string }) {
-  return { from: sinceToDate(o.since, 30), to: o.to, topicId: o.topic, tag: o.tag, engine: o.engine, personaId: o.persona, region: o.region, promptType: o.type, intent: o.intent };
+function periodFilter(o: { since?: string; to?: string; topic?: string; tag?: string; engine?: string; persona?: string; region?: string; type?: string; intent?: string; includeTruncated?: boolean }) {
+  return { from: sinceToDate(o.since, 30), to: o.to, topicId: o.topic, tag: o.tag, engine: o.engine, personaId: o.persona, region: o.region, promptType: o.type, intent: o.intent, includeTruncated: !!o.includeTruncated };
 }
 
 // ---------- init ----------
@@ -88,6 +97,8 @@ program
     console.log(`  competitors: ${cfg.competitors.map((c) => c.name).join(", ") || "(none — add some!)"}`);
     console.log(`  topics:      ${cfg.topics.map((t) => t.name).join(" · ")}`);
     console.log(`  personas:    ${cfg.personas.map((t) => t.name).join(" · ") || "(none)"}`);
+    const budget = jobBudget(cfg, cfg.topics.length * 10);
+    console.log(`  daily run:   ${budget.overBudget ? pc.yellow(budget.line) : budget.line} ${pc.dim("(at 10 prompts per topic)")}`);
     console.log(pc.dim("\nReview the YAML (competitor list is a decision — wrong brands distort your share). Then: getfound prompts generate"));
   });
 
@@ -116,7 +127,10 @@ prompts
     });
     if (o.dryRun) return;
     const r = upsertPrompts(db, good);
-    console.log(pc.green(`\n✔ saved ${r.added} new prompts (${r.existing} already existed${errors ? `, ${errors} rejected` : ""}). Total active: ${listPrompts(db).length}`));
+    const active = listPrompts(db).length;
+    console.log(pc.green(`\n✔ saved ${r.added} new prompts (${r.existing} already existed${errors ? `, ${errors} rejected` : ""}). Total active: ${active}`));
+    const budget = jobBudget(cfg, active);
+    console.log(budget.overBudget ? pc.yellow("! " + budget.line) : pc.dim(budget.line));
     console.log(pc.dim("Next: getfound login   (one-time sign-in to the engines)  →  getfound run"));
   });
 prompts
@@ -237,10 +251,23 @@ program
 
 program
   .command("doctor")
-  .description("Check Chrome, Claude access, API keys, config and database.")
-  .action(() => {
+  .description("Check Chrome, Claude access, API keys, config, database and the last runs. --engines runs one neutral prompt through every engine (nothing stored).")
+  .option("--engines [list]", "smoke-test capture on every configured engine (or a comma-separated subset): input found, answer read, citations collected")
+  .option("--public", "with --engines: skip the sign-in requirement and only check that the prompt input is found")
+  .action(async (o) => {
     const ok = (s: string) => console.log(pc.green("✔ ") + s),
       warn = (s: string) => console.log(pc.yellow("! ") + s);
+    if (o.engines) {
+      const cfg = loadConfig();
+      const engines = typeof o.engines === "string" ? (o.engines.split(",") as EngineId[]) : undefined;
+      if (engines) for (const e of engines) if (!ENGINE_IDS.includes(e)) fail(`unknown engine ${e}`);
+      console.log(pc.dim(`Asking each engine "${"What were the main news stories today?"}" through your Chrome${o.public ? " (public: input only)" : ""}. Nothing is stored.`));
+      const rows = await engineMatrix(cfg, { engines, public: !!o.public, onRow: (r) => console.log(`${r.failed ? pc.red("✖") : r.inconclusive ? pc.yellow("?") : pc.green("✔")} ${r.engine}`) });
+      console.log("\n" + renderMatrix(rows, !!o.public));
+      if (fs.existsSync(selectorsOverrideFile())) console.log(pc.dim(`selector overrides: ${selectorsOverrideFile()} (${overriddenEngines().join(", ") || "none"})`));
+      if (rows.some((r) => r.failed)) process.exitCode = 1;
+      return;
+    }
     try {
       ok(`Chrome: ${findChrome()}`);
     } catch (e) {
@@ -255,11 +282,18 @@ program
         ok(`config: ${cfg.brand.name} · ${cfg.topics.length} topics · ${cfg.competitors.length} competitors · engines ${cfg.engines.join(",")}`);
         const db = openDb();
         const n = (db.prepare(`SELECT COUNT(*) n FROM executions`).get() as { n: number }).n;
-        ok(`db: ${listPrompts(db).length} active prompts · ${n} executions · ${path.join(dataDir(), "getfound.db")}`);
+        const active = listPrompts(db).length;
+        ok(`db: ${active} active prompts · ${n} executions · ${path.join(dataDir(), "getfound.db")}`);
+        const budget = jobBudget(cfg, active);
+        (budget.overBudget ? warn : ok)(budget.line);
+        const health = runHealth(readRunRecords(7));
+        if (health.ok) ok(`last runs: ${health.notes[0] ?? "no selector misses, no blocked engines"}`);
+        else for (const note of health.notes) warn(`last runs: ${note}`);
       } catch (e) {
         warn((e as Error).message);
       }
     } else warn(`no ${CONFIG_FILE} here — run getfound init`);
+    console.log(pc.dim("Run `getfound doctor --engines` to smoke-test capture on every engine (requires `getfound login`)."));
   });
 
 // ---------- run ----------
@@ -273,40 +307,50 @@ program
   .option("--limit <n>", "only the first n prompts (smoke test)")
   .option("--force", "re-run even if today's execution exists")
   .option("--no-llm", "skip Claude analysis (string matching only)")
+  .option("--no-personas", "baseline only: skip the persona variants")
   .option("--plan", "show the execution matrix and exit")
   .action(async (o) => {
     const cfg = loadConfig();
     const db = openDb();
     const engines = o.engines ? (o.engines.split(",") as EngineId[]) : undefined;
     if (engines) for (const e of engines) if (!ENGINE_IDS.includes(e)) fail(`unknown engine ${e}`);
-    const opts = { engines, driver: o.driver, tag: o.tag, topicId: o.topic, limit: o.limit ? Number(o.limit) : undefined, force: !!o.force, llm: o.llm !== false };
+    const opts = { engines, driver: o.driver, tag: o.tag, topicId: o.topic, limit: o.limit ? Number(o.limit) : undefined, force: !!o.force, llm: o.llm !== false, personas: o.personas !== false };
+    const { jobs, skipped } = planJobs(db, cfg, opts);
+    const minutes = Math.round((jobs.length * 30) / 60);
     if (o.plan) {
-      const { jobs, skipped } = planJobs(db, cfg, opts);
-      console.log(`${jobs.length} executions to run today (${skipped} already done). By engine: ${JSON.stringify(Object.fromEntries(Object.entries(jobs.reduce((a: Record<string, number>, j) => ((a[j.engine] = (a[j.engine] ?? 0) + 1), a), {}))))}`);
+      console.log(`${jobs.length} executions to run today (${skipped} already done) ≈ ${minutes} min. By engine: ${JSON.stringify(Object.fromEntries(Object.entries(jobs.reduce((a: Record<string, number>, j) => ((a[j.engine] = (a[j.engine] ?? 0) + 1), a), {}))))}`);
+      const budget = jobBudget(cfg, listPrompts(db, { tag: o.tag, topicId: o.topic }).length, { engines, personas: opts.personas });
+      console.log(budget.overBudget ? pc.yellow("! full matrix: " + budget.line) : pc.dim("full matrix: " + budget.line));
       return;
     }
+    if (minutes > cfg.browser.maxDailyMinutes) console.log(pc.yellow(`! ${jobs.length} executions ≈ ${minutes} min, above browser.maxDailyMinutes (${cfg.browser.maxDailyMinutes}). Consider --no-personas, --limit or fewer engines.`));
     let done = 0,
       total = 0;
     const t0 = Date.now();
-    await runAll(db, cfg, {
+    const out = await runAll(db, cfg, {
       ...opts,
       onEvent: (e) => {
         if (e.type === "plan") {
           total = e.total;
           console.log(pc.bold(`Running ${e.total} executions`) + pc.dim(` (${e.skipped} already done today) — ${Object.entries(e.byEngine).map(([k, v]) => `${k}:${v}`).join(" ")}`));
-          if (e.total && o.driver !== "api") console.log(pc.dim("Using your Chrome (GetFound profile). Leave the window alone while it runs; ~20–40s per execution."));
+          if (e.total && o.driver !== "api") console.log(pc.dim(`Using your Chrome (GetFound profile), ${cfg.browser.parallelEngines ? "all engines at once" : "one engine at a time"}. Leave the window alone while it runs; ~20–40s per execution.`));
         } else if (e.type === "done") {
           done++;
           const r = e.result;
-          const mark = r.status === "ok" ? pc.green("✔") : r.status === "empty" ? pc.yellow("∅") : pc.red("✖");
-          console.log(`${mark} ${String(done).padStart(3)}/${total} ${e.job.engine.padEnd(10)} ${pc.dim(e.job.promptId)} ${e.job.promptText.slice(0, 60).padEnd(60)} ${pc.dim(`${(e.ms / 1000).toFixed(0)}s · ${r.citations.length} cites`)}${r.error ? pc.red(" " + r.error) : ""}`);
+          const mark = r.status === "ok" ? (r.truncated ? pc.yellow("✔") : pc.green("✔")) : r.status === "empty" ? pc.yellow("∅") : r.status === "selector_miss" ? pc.red("?") : pc.red("✖");
+          console.log(`${mark} ${String(done).padStart(3)}/${total} ${e.job.engine.padEnd(10)} ${pc.dim(e.job.promptId)} ${e.job.promptText.slice(0, 60).padEnd(60)} ${pc.dim(`${(e.ms / 1000).toFixed(0)}s · ${r.citations.length} cites${r.truncated ? " · truncated" : ""}`)}${r.error && r.status !== "ok" ? pc.red(" " + r.error) : ""}`);
         } else if (e.type === "engine-blocked") {
-          console.log(pc.red(`✖ ${e.engine}: stopping this engine — ${e.reason}`));
+          console.log(pc.red(`✖ ${e.engine}: stopping this engine (${e.remaining} left) — ${e.reason}`));
         } else if (e.type === "finish") {
-          console.log(pc.bold(`\nDone: ${e.ok} ok, ${e.failed} failed in ${((Date.now() - t0) / 60000).toFixed(1)} min.`) + pc.dim("  → getfound dashboard"));
+          const c = e.counts;
+          const parts = [`${c.ok} ok`, c.empty ? `${c.empty} empty` : "", c.blocked ? pc.red(`${c.blocked} blocked`) : "", c.selector_miss ? pc.red(`${c.selector_miss} selector_miss`) : "", c.error ? pc.red(`${c.error} error`) : ""].filter(Boolean);
+          console.log(pc.bold(`\nDone: ${parts.join(", ")} in ${((Date.now() - t0) / 60000).toFixed(1)} min.`) + pc.dim("  → getfound dashboard"));
+          if (c.selector_miss) console.log(pc.yellow("  selector_miss: the page loaded without a wall but our selectors matched nothing. Run `getfound doctor --engines`; fix in ~/.getfound/selectors.json."));
+          if (c.blocked) console.log(pc.yellow("  blocked: a login/captcha wall. Run `getfound login --check`."));
         }
       },
     });
+    if (out.exitCode) process.exitCode = out.exitCode;
   });
 
 program
@@ -350,7 +394,8 @@ const filterOpts = (c: Command) =>
     .option("--persona <id>", "'' for baseline only")
     .option("--region <r>")
     .option("--type <promptType>")
-    .option("--intent <commercial|informational>");
+    .option("--intent <commercial|informational>")
+    .option("--include-truncated", "count answers that were still growing at the timeout (excluded by default)");
 
 filterOpts(program.command("dashboard").description("Terminal dashboard: visibility, rank, share of voice, position, citations, competitors, sentiment."))
   .option("--json", "machine-readable summary")
